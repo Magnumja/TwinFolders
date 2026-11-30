@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityEntry, DeviceView } from "../types";
-import { filterActivity, groupByDay, lastByWho, verb, whoName } from "./activity";
+import { deletionBursts, filterActivity, groupByDay, lastByWho, nameOf, summarize, verb, whoName } from "./activity";
 
 const now = new Date("2026-11-22T15:00:00");
 const e = (time: string, path: string, by?: string, action = "modified", folderId = "proj"): ActivityEntry => ({ time, folderId, folderLabel: folderId === "proj" ? "Projetos" : "Financeiro", path, action, kind: "file", by });
@@ -38,5 +38,44 @@ describe("activity helpers", () => {
     const last = lastByWho(list);
     expect(last.get("NOTE1AA")?.path).toBe("orcamento.xlsx");
     expect(last.get("local")?.path).toBe("ata.docx");
+  });
+});
+
+describe("summary and mass-deletion alerts", () => {
+  it("tallies changes and deletions per computer", () => {
+    const s = summarize(list);
+    expect(s.get("local")?.changes).toBe(1);
+    expect(s.get("NOTE1AA")?.changes).toBe(2);
+    expect(s.get("NOTE1AA")?.deletions).toBe(0);
+    expect(s.get("NOTE1AA")?.last).toBe("2026-11-22T14:50:00");
+    expect(s.get("NOTE2AA")?.deletions).toBe(1);
+  });
+
+  it("resolves a who-key to a name", () => {
+    expect(nameOf("local", devices, "mac-ana")).toBe("mac-ana");
+    expect(nameOf("NOTE2AA", devices, "mac-ana")).toBe("note-bruno");
+    expect(nameOf("ZZZZZZZ", devices, "m")).toBe("ZZZZZZZ");
+  });
+
+  it("flags a rapid run of deletions by one computer", () => {
+    const burst: ActivityEntry[] = [];
+    for (let i = 0; i < 12; i++) {
+      burst.push(e(`2026-11-22T10:${String(i).padStart(2, "0")}:00`, `f${i}.pdf`, "NOTE2AA", "deleted", "fin"));
+    }
+    burst.push(e("2026-11-22T11:00:00", "sozinho.pdf", "NOTE1AA", "deleted")); // lone delete: not a burst
+    const b = deletionBursts(burst);
+    expect(b).toHaveLength(1);
+    expect(b[0].whoKey).toBe("NOTE2AA");
+    expect(b[0].count).toBe(12);
+    expect(b[0].from).toBe("2026-11-22T10:00:00");
+    expect(b[0].to).toBe("2026-11-22T10:11:00");
+  });
+
+  it("ignores deletions spaced beyond the gap", () => {
+    const slow: ActivityEntry[] = [];
+    for (let i = 0; i < 12; i++) {
+      slow.push(e(`2026-11-22T${String(8 + i).padStart(2, "0")}:00:00`, `f${i}.pdf`, "NOTE2AA", "deleted", "fin"));
+    }
+    expect(deletionBursts(slow)).toHaveLength(0);
   });
 });

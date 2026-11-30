@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
 import type { ActivityEntry, AuditEntry, Overview, SecurityCheck } from "../types";
-import { PERIODS, filterActivity, groupByDay, lastByWho, verb, whoName, type ActivityFilter } from "../lib/activity";
+import { PERIODS, deletionBursts, filterActivity, groupByDay, nameOf, summarize, verb, whoName, type ActivityFilter } from "../lib/activity";
 import { relativeTime } from "../lib/format";
 import { motionTokens, springs } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
@@ -38,20 +38,54 @@ function FileActivity({ overview }: { overview: Overview }) {
 
   const shown = useMemo(() => (list ? filterActivity(list, f) : []), [list, f]);
   const groups = useMemo(() => groupByDay(shown.slice(0, 400)), [shown]);
-  const last = useMemo(() => lastByWho(list ?? []), [list]);
+  // Everyone's activity in the chosen period/folder — independent of the who filter.
+  const scoped = useMemo(() => (list ? filterActivity(list, { ...f, who: "all" }) : []), [list, f]);
+  const tally = useMemo(() => summarize(scoped), [scoped]);
+  const alerts = useMemo(() => deletionBursts(scoped), [scoped]);
   const me = overview.myName || "Este computador";
   const who = [{ id: "local", name: me }, ...overview.devices.map((d) => ({ id: d.id, name: d.name || d.id.slice(0, 7) }))];
 
   return (
     <>
-      <section className="panel activity-people" aria-label="Última mudança por computador">
+      <AnimatePresence initial={false}>
+        {alerts.length > 0 && (
+          <motion.section key="alerts" className="alerts" aria-label="Alertas" layout initial={m.initial} animate={m.animate} exit={m.exit} transition={springs.snappy}>
+            {alerts.slice(0, 4).map((a) => {
+              const name = nameOf(a.whoKey, overview.devices, me);
+              const full = a.whoKey === "local" ? "local" : overview.devices.find((d) => d.id.startsWith(a.whoKey))?.id ?? a.whoKey;
+              return (
+                <button key={`${a.whoKey}-${a.to}`} className="alert-row" onClick={() => setF({ ...f, who: full })}>
+                  <span className="alert-mark" aria-hidden="true">!</span>
+                  <span className="grow">
+                    <strong className="block">{name} apagou {a.count} arquivos em seguida</strong>
+                    <span className="sub small block">Exclusão em massa · {relativeTime(a.to)} · toque para ver</span>
+                  </span>
+                </button>
+              );
+            })}
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      <section className="panel activity-people" aria-label="Mudanças por computador">
         {who.map((w) => {
-          const e = last.get(w.id === "local" ? "local" : w.id.slice(0, 7));
+          const key = w.id === "local" ? "local" : w.id.slice(0, 7);
+          const t = tally.get(key);
           const on = f.who === w.id;
+          const count = t?.changes ?? 0;
+          const summary =
+            count === 0
+              ? f.period === "all"
+                ? "sem mudanças registradas"
+                : "sem mudanças no período"
+              : `${count} ${count === 1 ? "mudança" : "mudanças"}${t && t.deletions > 0 ? ` · ${t.deletions} apagada${t.deletions > 1 ? "s" : ""}` : ""}`;
           return (
             <button key={w.id} className={on ? "person on" : "person"} aria-pressed={on} onClick={() => setF({ ...f, who: on ? "all" : w.id })}>
               <strong className="ellipsis">{w.name}</strong>
-              <span className="sub small">{e ? `mudou algo ${relativeTime(e.time)}` : "nenhuma mudança registrada"}</span>
+              <span className="sub small">
+                {summary}
+                {t?.last ? ` · ${relativeTime(t.last)}` : ""}
+              </span>
             </button>
           );
         })}

@@ -32,7 +32,7 @@ describe("ActivityView", () => {
     const ui = render(<ActivityView overview={overview} />);
     expect(await ui.findByText("orcamento.xlsx")).toBeTruthy();
     expect(ui.getByText("apagou")).toBeTruthy();
-    expect(ui.getByText(/mudou algo há 5 min/)).toBeTruthy();
+    expect(ui.getByText(/1 mudança · há 5 min/)).toBeTruthy();
     fireEvent.click(ui.getByRole("button", { name: /note-ana/ }));
     await waitFor(() => expect(ui.queryByText("ata.docx")).toBeNull()); // exit animation
     expect(ui.getByText("orcamento.xlsx")).toBeTruthy();
