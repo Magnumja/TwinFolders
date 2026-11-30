@@ -28,6 +28,7 @@ import { ConnectGuide } from "./Guide";
 import { pairingStage } from "../lib/pairing";
 import { RemotePanel } from "./Remote";
 import { DeviceGrid, IdChip, TeamStrip, useRole } from "./Team";
+import { OfficeSecurity } from "./OfficeSecurity";
 import { ActionMenu, type MenuItem } from "./Menu";
 import { ConnectDialog } from "./Connect";
 import { JoinInvite, JoinWaiting, OpenInvites, useWorkspace } from "./Invite";
@@ -529,6 +530,7 @@ export function ComputersView({ overview, actions }: { overview: Overview; profi
       <Hero title={role === "hub" ? "Computadores do time" : "Seus computadores"} sub={sub} action={headerActions} />
       <JoinWaiting ws={ws} />
       {overview.devices.length > 0 && <DeviceGrid overview={overview} onChanged={actions.refresh} />}
+      {role !== "member" && (overview.devices.length > 0 || role === "hub") && <OfficeSecurity overview={overview} role={role === "hub" ? "hub" : "personal"} />}
       {guided && role !== "member" && <ConnectGuide overview={overview} onChanged={actions.refresh} onAddFolder={actions.add} go={actions.go} />}
       {role !== "hub" && overview.devices.length === 0 && !guided && (
         <section className="panel">

@@ -18,7 +18,7 @@ import { ActionMenu, type MenuItem } from "./Menu";
 export const RoleContext = createContext<Role>("personal");
 export const useRole = () => useContext(RoleContext);
 
-function state(d: DeviceView): { tone: "ok" | "wait" | "muted"; text: string } {
+export function deviceState(d: DeviceView): { tone: "ok" | "wait" | "muted"; text: string } {
   if (d.paused) return { tone: "muted", text: "Pausado" };
   if (d.connected) return { tone: "ok", text: `Online por ${connectionKind(d.address) || "conexão direta"}` };
   if (!d.lastSeen) return { tone: "muted", text: "Aguardando aprovação" };
@@ -31,7 +31,7 @@ export function DevicePicker({ devices, selected, onChange }: { devices: DeviceV
   return (
     <div className="picker" role="group" aria-label="Computadores">
       {devices.map((d) => {
-        const s = state(d);
+        const s = deviceState(d);
         return (
           <label key={d.id} className={selected.includes(d.id) ? "pick on" : "pick"}>
             <input type="checkbox" checked={selected.includes(d.id)} onChange={() => toggle(d.id)} />
@@ -137,7 +137,7 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
       <motion.div className="device-grid" variants={staggerContainer} initial="hidden" animate="visible">
         <AnimatePresence mode="popLayout" initial={false}>
           {overview.devices.map((d) => {
-            const s = state(d);
+            const s = deviceState(d);
             const folders = byDevice.get(d.id) ?? [];
             const items: MenuItem[] = [
               { label: "Ver a tela", onSelect: () => screen(d) },
@@ -183,7 +183,7 @@ export function TeamStrip({ devices, onManage }: { devices: DeviceView[]; onMana
       <span className="sub"><SwapText swapKey={line}>{line}</SwapText></span>
       <ul className="team-chips">
         {devices.map((d) => {
-          const s = state(d);
+          const s = deviceState(d);
           return (
             <li key={d.id} className="team-chip" title={s.text}>
               <Dot tone={s.tone} /> {deviceName(d, d.id)}
