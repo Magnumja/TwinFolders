@@ -20,11 +20,14 @@ export function ComputerDetail({
   overview,
   device,
   conn,
+  canRemote,
   onClose,
 }: {
   overview: Overview;
   device: DeviceView;
   conn: { tone: string; text: string };
+  /** False on a team computer: it cannot reach into another computer. */
+  canRemote: boolean;
   onClose: () => void;
 }) {
   const toast = useToast();
@@ -107,10 +110,12 @@ export function ComputerDetail({
           )}
         </section>
 
-        <div className="actions">
-          <button className="btn" onClick={() => call("open_screen", { deviceId: device.id })}>Ver a tela</button>
-          <button className="btn" onClick={() => call("open_terminal", { deviceId: device.id })}>Abrir terminal</button>
-        </div>
+        {canRemote && (
+          <div className="actions">
+            <button className="btn" onClick={() => call("open_screen", { deviceId: device.id })}>Ver a tela</button>
+            <button className="btn" onClick={() => call("open_terminal", { deviceId: device.id })}>Abrir terminal</button>
+          </div>
+        )}
       </div>
     </Modal>
   );

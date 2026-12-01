@@ -529,6 +529,9 @@ async fn open_terminal(
     app: AppHandle,
     device_id: String,
 ) -> Result<(), String> {
+    if state.workspace().role == Role::Member {
+        return Err("este é um computador do time: ele não abre terminal em outro computador. Isso é feito pela central.".into());
+    }
     with_client(state.inner(), move |c| {
         let access = remote_access(c, &app)?;
         if let Some(p) = access.problem {
@@ -569,6 +572,9 @@ async fn open_screen(
     app: AppHandle,
     device_id: String,
 ) -> Result<(), String> {
+    if state.workspace().role == Role::Member {
+        return Err("este é um computador do time: ele não vê a tela de outro computador. Isso é feito pela central.".into());
+    }
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
     let st = state.inner().clone();
     with_client(state.inner(), move |c| {

@@ -37,7 +37,7 @@ describe("ComputerDetail", () => {
       }
       return undefined;
     });
-    const ui = render(<ComputerDetail overview={overview} device={device} conn={{ tone: "ok", text: "Online" }} onClose={() => {}} />);
+    const ui = render(<ComputerDetail overview={overview} device={device} conn={{ tone: "ok", text: "Online" }} canRemote onClose={() => {}} />);
     // only the folder shared with THIS computer
     expect(await ui.findByText("Projetos")).toBeTruthy();
     expect(ui.queryByText("Financeiro")).toBeNull();
@@ -47,5 +47,15 @@ describe("ComputerDetail", () => {
     // recent activity is only what this computer did
     expect(await ui.findByText("ata.docx")).toBeTruthy();
     expect(ui.queryByText("outro.docx")).toBeNull();
+    // the central may reach into the computer
+    expect(ui.getByText("Ver a tela")).toBeTruthy();
+  });
+
+  it("hides remote actions on a team computer (it cannot reach into others)", async () => {
+    invoke.mockResolvedValue([]);
+    const ui = render(<ComputerDetail overview={overview} device={device} conn={{ tone: "ok", text: "Online" }} canRemote={false} onClose={() => {}} />);
+    expect(await ui.findByText("Projetos")).toBeTruthy();
+    expect(ui.queryByText("Ver a tela")).toBeNull();
+    expect(ui.queryByText("Abrir terminal")).toBeNull();
   });
 });

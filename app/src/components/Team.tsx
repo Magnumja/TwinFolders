@@ -141,12 +141,15 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
           {overview.devices.map((d) => {
             const s = deviceState(d);
             const folders = byDevice.get(d.id) ?? [];
-            const items: MenuItem[] = [
-              { label: "Documentos e atividade", onSelect: () => setDetail(d) },
-              { label: "Ver a tela", onSelect: () => screen(d) },
-              { label: "Abrir terminal", onSelect: () => terminal(d) },
-            ];
-            if (role !== "member") items.push("separator", { label: "Desconectar", onSelect: () => remove(d), danger: true });
+            const items: MenuItem[] = [{ label: "Documentos e atividade", onSelect: () => setDetail(d) }];
+            if (role !== "member") {
+              items.push(
+                { label: "Ver a tela", onSelect: () => screen(d) },
+                { label: "Abrir terminal", onSelect: () => terminal(d) },
+                "separator",
+                { label: "Desconectar", onSelect: () => remove(d), danger: true },
+              );
+            }
             return (
               <motion.article
                 key={d.id}
@@ -173,7 +176,7 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
         </AnimatePresence>
       </motion.div>
       <AnimatePresence>
-        {detail && <ComputerDetail key={detail.id} overview={overview} device={detail} conn={deviceState(detail)} onClose={() => setDetail(null)} />}
+        {detail && <ComputerDetail key={detail.id} overview={overview} device={detail} conn={deviceState(detail)} canRemote={role !== "member"} onClose={() => setDetail(null)} />}
       </AnimatePresence>
     </section>
   );

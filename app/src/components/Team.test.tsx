@@ -54,14 +54,17 @@ describe("DeviceGrid", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
-  it("a team member cannot disconnect computers, but can open a terminal", () => {
+  it("a team member cannot reach into or disconnect computers", () => {
     const ui = render(
       <RoleContext.Provider value="member">
         <DeviceGrid overview={overview} onChanged={() => {}} />
       </RoleContext.Provider>,
     );
     fireEvent.click(ui.getByRole("button", { name: "Ações para note-1" }));
-    expect(ui.getByRole("menuitem", { name: "Abrir terminal" })).toBeTruthy();
+    // can see documents and activity, but not reach into the central
+    expect(ui.getByRole("menuitem", { name: "Documentos e atividade" })).toBeTruthy();
+    expect(ui.queryByRole("menuitem", { name: "Abrir terminal" })).toBeNull();
+    expect(ui.queryByRole("menuitem", { name: "Ver a tela" })).toBeNull();
     expect(ui.queryByRole("menuitem", { name: "Desconectar" })).toBeNull();
   });
 });
