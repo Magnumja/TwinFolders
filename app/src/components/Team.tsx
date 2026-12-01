@@ -173,7 +173,7 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
         </AnimatePresence>
       </motion.div>
       <AnimatePresence>
-        {detail && <ComputerDetail overview={overview} device={detail} conn={deviceState(detail)} onClose={() => setDetail(null)} />}
+        {detail && <ComputerDetail key={detail.id} overview={overview} device={detail} conn={deviceState(detail)} onClose={() => setDetail(null)} />}
       </AnimatePresence>
     </section>
   );
