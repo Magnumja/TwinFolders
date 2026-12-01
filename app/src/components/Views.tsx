@@ -15,11 +15,12 @@ import {
   folderSummary,
   formatEta,
   hero,
+  linkSummary,
   osLabel,
   totals,
   type FolderTab,
 } from "../lib/space";
-import { motionTokens, springs } from "../lib/motion-tokens";
+import { motionTokens } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
 import { Conflicts } from "./Conflicts";
 import { Pending } from "./Pending";
@@ -47,6 +48,7 @@ import {
   IconSearch,
   PressButton,
   Progress,
+  Tabs,
 } from "./ui";
 
 export type LinkState = "flow" | "on" | "off" | "none";
@@ -161,13 +163,10 @@ function peerOnline(d: DeviceView): { tone: "ok" | "wait" | "muted"; text: strin
 }
 
 export function LinkCard({ overview, profile }: { overview: Overview; profile: Profile | null }) {
+  const role = useRole();
   const state = linkState(overview.devices);
-  const summary = {
-    flow: "Os dois estão trocando arquivos agora.",
-    on: "Os dois estão conectados e em dia.",
-    off: overview.devices.some((d) => d.lastSeen) ? "O outro computador está desligado ou sem rede." : "Esperando o outro computador aprovar o pedido.",
-    none: "Nenhum outro computador pareado ainda.",
-  }[state];
+  // Connection and folder state, told apart: "connected" never implies "up to date".
+  const summary = linkSummary(overview, role);
   const os = osLabel(profile?.os ?? "");
   return (
     <section className={`panel link-card link-${state}`}>
@@ -275,7 +274,7 @@ function StatusCell({ f, onResume }: { f: FolderView; onResume: () => void }) {
     );
   }
   const offline = f.peers.filter((p) => !p.connected);
-  const waiting = f.peers.length > 1 && offline.length > 0 ? `Esperando ${offline.length === 1 ? offline[0].name || "um computador" : `${offline.length} computadores`}` : "Esperando o outro";
+  const waiting = f.peers.length > 1 && offline.length > 0 ? `Esperando ${offline.length === 1 ? offline[0].name || "um computador" : `${offline.length} computadores`}` : `Esperando ${f.peers[0]?.name || "o outro computador"}`;
   const text = f.health.kind === "upToDate" ? "Em dia" : f.health.kind === "waitingForPeer" ? waiting : h.label;
   return (
     <span className={`status status-${h.tone}`}>
@@ -347,15 +346,7 @@ export function FoldersTable({ folders, actions, limit, compact, title = "Suas p
       ) : (
         <>
           <div className="table-tools">
-            <div className="tabs" role="tablist" aria-label="Filtrar pastas">
-              {tabs.map((t) => (
-                <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "tab active" : "tab"} onClick={() => setTab(t.id)}>
-                  {tab === t.id && <motion.span layoutId={`tab-${title}`} className="tab-bg" transition={springs.snappy} />}
-                  <span>{t.label}</span>
-                  {t.count ? <span className="tab-count">{t.count}</span> : null}
-                </button>
-              ))}
-            </div>
+            <Tabs label="Filtrar pastas" items={tabs} value={tab} onChange={setTab} layoutId={`tab-${title}`} />
             <label className="search">
               <IconSearch />
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar pasta" aria-label="Buscar pasta" />

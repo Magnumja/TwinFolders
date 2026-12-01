@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeTransfer, beamSeconds, connectionKind, displayName, folderSummary, filterFolders, hero, initial, osLabel, totals } from "./space";
+import { activeTransfer, beamSeconds, connectionKind, displayName, folderState, folderSummary, filterFolders, hero, initial, linkSummary, osLabel, totals } from "./space";
 import type { DeviceView, FolderView, Overview } from "../types";
 
 const dev = (p: Partial<DeviceView>): DeviceView => ({
@@ -15,13 +15,44 @@ const ov = (p: Partial<Overview>): Overview => ({
 describe("hero", () => {
   it("speaks to the state of the space", () => {
     expect(hero(ov({}), 0).title).toBe("Vamos conectar seus computadores.");
-    expect(hero(ov({ devices: [dev({})] }), 0).title).toBe("Seu espaço, em sintonia.");
+    expect(hero(ov({ devices: [dev({})] }), 0).title).toBe("Conectados. Falta escolher uma pasta.");
     expect(hero(ov({ devices: [dev({ connected: false })] }), 0).title).toBe("Falta aprovar no outro computador.");
     expect(hero(ov({ devices: [dev({ connected: false, lastSeen: "2026-11-16T10:00:00Z" })] }), 0).title).toBe("Seu espaço espera o outro computador.");
     expect(hero(ov({ devices: [dev({})] }), 2).title).toBe("Dois arquivos precisam de você.");
     expect(hero(ov({ devices: [dev({})] }), 1).title).toBe("Um arquivo precisa de você.");
     expect(hero(ov({ devices: [dev({})] }), 7).title).toBe("7 arquivos precisam de você.");
     expect(hero(ov({ devices: [dev({})], folders: [folder({ health: { kind: "error", message: "x" } })] }), 0).title).toBe("Algo precisa de atenção.");
+  });
+});
+
+describe("connection is not synchronization", () => {
+  const on = dev({}); // connected, no traffic
+  it("never calls a connected-but-idle link 'up to date' unless the folders are", () => {
+    const waiting = ov({ devices: [on], folders: [folder({ health: { kind: "waitingForPeer" } })] });
+    expect(linkSummary(waiting)).toBe("Conectados. Há pastas aguardando atualização.");
+    expect(hero(waiting, 0).title).toBe("Conectados. Há pastas aguardando atualização.");
+    const syncing = ov({ devices: [on], folders: [folder({ health: { kind: "syncing", percent: 40 } as FolderView["health"] })] });
+    expect(linkSummary(syncing)).toBe("Conectados. Verificando e atualizando as pastas.");
+    expect(hero(syncing, 0).title).toBe("Sincronizando suas pastas.");
+    const paused = ov({ devices: [on], folders: [folder({ health: { kind: "paused" } })] });
+    expect(linkSummary(paused)).toBe("Conectados. As pastas estão pausadas.");
+    expect(hero(paused, 0).title).toBe("Suas pastas estão pausadas.");
+  });
+
+  it("says 'em dia' only when every active folder is", () => {
+    const ok = ov({ devices: [on], folders: [folder({})] });
+    expect(linkSummary(ok)).toBe("Conectados e com as pastas em dia.");
+    expect(hero(ok, 0).title).toBe("Tudo em dia.");
+    const mixed = ov({ devices: [on], folders: [folder({}), folder({ id: "g", health: { kind: "paused" } })] });
+    expect(linkSummary(mixed)).toBe("Conectados. As pastas ativas estão em dia (1 pausada).");
+    expect(linkSummary(ov({ devices: [dev({ outRate: 500 })], folders: [folder({})] }))).toBe("Conectados. Trocando arquivos agora.");
+  });
+
+  it("treats an offline computer as a calm wait, and ranks folder states", () => {
+    expect(linkSummary(ov({ devices: [dev({ connected: false, lastSeen: "2026-11-16T10:00:00Z" })] }))).toBe("Esperando o outro computador ficar online para continuar.");
+    expect(linkSummary(ov({ devices: [dev({ connected: false })] }))).toBe("Esperando o outro computador aprovar o pedido.");
+    expect(folderState([])).toBe("none");
+    expect(folderState([folder({ health: { kind: "error", message: "x" } }), folder({ health: { kind: "syncing", percent: 1 } as FolderView["health"] })])).toBe("error");
   });
 });
 

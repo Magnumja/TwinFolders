@@ -2,13 +2,13 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { Overview } from "../types";
-import { motionTokens, springs } from "../lib/motion-tokens";
+import { motionTokens } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
 import { Modal } from "./Modal";
 import { AddDeviceForm, IdBlocks } from "./Guide";
 import { InviteCreator } from "./Invite";
 import { useRole } from "./Team";
-import { IconCopy } from "./ui";
+import { IconCopy, Tabs } from "./ui";
 
 type Tab = "invite" | "id";
 
@@ -45,14 +45,7 @@ export function ConnectDialog({ overview, onClose, onChanged }: { overview: Over
   return (
     <Modal title={role === "hub" ? "Convidar computador" : "Conectar computador"} onClose={onClose}>
       <div className="form">
-        <div className="tabs" role="tablist" aria-label="Forma de conectar">
-          {tabs.map((t) => (
-            <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "tab active" : "tab"} onClick={() => setTab(t.id)}>
-              {tab === t.id && <motion.span layoutId="connect-tab" className="tab-bg" transition={springs.snappy} />}
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </div>
+        <Tabs label="Forma de conectar" items={tabs} value={tab} onChange={setTab} layoutId="connect-tab" />
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={tab} initial={m.initial} animate={m.animate} exit={m.exit} transition={{ duration: motionTokens.duration.fast, ease: motionTokens.easing.smooth }}>
             {tab === "invite" ? (

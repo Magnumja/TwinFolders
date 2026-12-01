@@ -17,7 +17,7 @@ export function describeHealth(h: FolderHealth): HealthText {
     case "syncing":
       return { label: `Sincronizando ${pct.format(h.percent)}%`, tone: "busy" };
     case "waitingForPeer":
-      return { label: "Aguardando o outro computador", tone: "wait" };
+      return { label: "Aguardando outro computador", tone: "wait" };
     case "scanning":
       return { label: "Verificando arquivos", tone: "busy" };
     case "paused":
@@ -41,7 +41,7 @@ export function overallStatus(o: Overview, conflicts = 0): HealthText {
     return { label: `${conflicts} ${conflicts === 1 ? "conflito" : "conflitos"} para resolver`, tone: "wait" };
   }
   if (kinds.some((k) => k === "syncing" || k === "scanning")) return { label: "Sincronizando…", tone: "busy" };
-  if (kinds.includes("waitingForPeer")) return { label: "Aguardando o outro computador", tone: "wait" };
+  if (kinds.includes("waitingForPeer")) return { label: "Aguardando outro computador", tone: "wait" };
   if (kinds.every((k) => k === "paused")) return { label: "Tudo pausado", tone: "muted" };
   return { label: "Tudo sincronizado", tone: "ok" };
 }

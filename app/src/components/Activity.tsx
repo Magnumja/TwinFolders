@@ -8,7 +8,7 @@ import { PERIODS, deletionBursts, filterActivity, groupByDay, nameOf, summarize,
 import { relativeTime } from "../lib/format";
 import { motionTokens, springs } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
-import { Empty, IconPulse } from "./ui";
+import { Empty, IconPulse, Tabs } from "./ui";
 
 const LIMIT = 2000;
 
@@ -93,14 +93,7 @@ function FileActivity({ overview }: { overview: Overview }) {
 
       <section className="panel activity" aria-label="Mudanças nos arquivos">
         <div className="table-tools activity-tools">
-          <div className="tabs" role="tablist" aria-label="Período">
-            {PERIODS.map((p) => (
-              <button key={p.id} role="tab" aria-selected={f.period === p.id} className={f.period === p.id ? "tab active" : "tab"} onClick={() => setF({ ...f, period: p.id })}>
-                {f.period === p.id && <motion.span layoutId="activity-period" className="tab-bg" transition={springs.snappy} />}
-                <span>{p.label}</span>
-              </button>
-            ))}
-          </div>
+          <Tabs label="Período" items={PERIODS} value={f.period} onChange={(period) => setF({ ...f, period })} layoutId="activity-period" />
           <label className="select">
             <span className="sr-only">Pasta</span>
             <select value={f.folder} onChange={(e) => setF({ ...f, folder: e.target.value })}>
@@ -189,14 +182,16 @@ export function ActivityView({ overview }: { overview: Overview }) {
           <h1>Atividade</h1>
           <p className="hero-sub">Quem mudou o quê, e quando, nas pastas sincronizadas. E o que foi feito pelo app neste computador.</p>
         </div>
-        <div className="tabs" role="tablist" aria-label="Tipo de atividade">
-          {(["files", "log"] as const).map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "tab active" : "tab"} onClick={() => setTab(t)}>
-              {tab === t && <motion.span layoutId="activity-tab" className="tab-bg" transition={springs.snappy} />}
-              <span>{t === "files" ? "Arquivos" : "Ações neste computador"}</span>
-            </button>
-          ))}
-        </div>
+        <Tabs
+          label="Tipo de atividade"
+          items={[
+            { id: "files" as const, label: "Arquivos" },
+            { id: "log" as const, label: "Ações neste computador" },
+          ]}
+          value={tab}
+          onChange={setTab}
+          layoutId="activity-tab"
+        />
       </header>
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={tab} className="view-stack" initial={m.initial} animate={m.animate} exit={m.exit} transition={{ duration: motionTokens.duration.fast }}>

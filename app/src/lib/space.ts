@@ -8,6 +8,49 @@ export interface Hero {
 
 const NUM = ["", "Um", "Dois", "Três", "Quatro", "Cinco"];
 
+/**
+ * What the folders say, most important first. Being connected proves only
+ * that the computers can talk; this is what says whether files are current.
+ */
+export type FolderState = "none" | "error" | "syncing" | "waiting" | "paused" | "upToDate";
+
+export function folderState(folders: FolderView[]): FolderState {
+  if (folders.length === 0) return "none";
+  const k = folders.map((f) => f.health.kind);
+  if (k.includes("error")) return "error";
+  if (k.some((x) => x === "syncing" || x === "scanning")) return "syncing";
+  if (k.includes("waitingForPeer")) return "waiting";
+  if (k.every((x) => x === "paused")) return "paused";
+  return "upToDate";
+}
+
+/** One honest sentence about the link: connection and folders, separately. */
+export function linkSummary(o: Overview, role: Role = "personal"): string {
+  const other = others(o.devices.length, role);
+  if (o.devices.length === 0) return "Nenhum outro computador pareado ainda.";
+  const live = o.devices.filter((d) => d.connected && !d.paused);
+  if (live.length === 0) {
+    return o.devices.some((d) => d.lastSeen) ? `Esperando ${other} ficar online para continuar.` : `Esperando ${other} aprovar o pedido.`;
+  }
+  const moving = live.some((d) => d.inRate >= 1 || d.outRate >= 1);
+  const paused = o.folders.filter((f) => f.health.kind === "paused").length;
+  switch (folderState(o.folders)) {
+    case "none":
+      return "Conectados. Falta escolher uma pasta para sincronizar.";
+    case "error":
+      return "Conectados, mas uma pasta parou com erro.";
+    case "syncing":
+      return moving ? "Conectados. Trocando arquivos agora." : "Conectados. Verificando e atualizando as pastas.";
+    case "waiting":
+      return "Conectados. Há pastas aguardando atualização.";
+    case "paused":
+      return "Conectados. As pastas estão pausadas.";
+    case "upToDate":
+      if (moving) return "Conectados. Trocando arquivos agora.";
+      return paused > 0 ? `Conectados. As pastas ativas estão em dia (${paused} pausada${paused > 1 ? "s" : ""}).` : "Conectados e com as pastas em dia.";
+  }
+}
+
 /** Headline for the overview, from the real state of the space. */
 export function hero(o: Overview, conflicts: number, role: Role = "personal"): Hero {
   const other = others(o.devices.length, role);
@@ -24,7 +67,7 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
     const n = conflicts <= 5 ? NUM[conflicts] : String(conflicts);
     return {
       title: conflicts === 1 ? "Um arquivo precisa de você." : `${n} arquivos precisam de você.`,
-      sub: "Foram alterados em mais de um computador. Nada foi perdido: escolha o que manter.",
+      sub: "Foram alterados em mais de um computador. As duas versões foram guardadas: escolha qual manter.",
     };
   }
   if (!o.devices.some((d) => d.connected || d.lastSeen)) {
@@ -39,10 +82,21 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
       sub: o.devices.length > 1 ? "Assim que eles estiverem ligados, tudo sincroniza sozinho." : "Assim que os dois estiverem ligados, tudo sincroniza sozinho.",
     };
   }
-  return {
-    title: role === "hub" ? "O escritório, em sintonia." : "Seu espaço, em sintonia.",
-    sub: role === "hub" ? "Acompanhe as pastas e os computadores do time." : "Acompanhe o que conecta seus computadores.",
-  };
+  // Connected. Whether things are current is the folders' call, not the link's.
+  switch (folderState(o.folders)) {
+    case "none":
+      return { title: "Conectados. Falta escolher uma pasta.", sub: "Adicione uma pasta para ela ficar igual nos computadores conectados." };
+    case "syncing":
+      return { title: "Sincronizando suas pastas.", sub: "Pode continuar usando os arquivos; a atualização segue em segundo plano." };
+    case "waiting":
+      return { title: "Conectados. Há pastas aguardando atualização.", sub: `Algumas pastas continuam quando ${other} ficar online.` };
+    case "paused":
+      return { title: "Suas pastas estão pausadas.", sub: "Nada muda até você retomar. Você pode retomar quando quiser." };
+    default:
+      return role === "hub"
+        ? { title: "O escritório está em dia.", sub: "As pastas estão atualizadas nos computadores conectados." }
+        : { title: "Tudo em dia.", sub: "Suas pastas estão iguais nos computadores conectados." };
+  }
 }
 
 export interface Totals {

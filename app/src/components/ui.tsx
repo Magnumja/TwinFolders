@@ -1,5 +1,5 @@
 "use client";
-import type { ReactNode } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { Tone } from "../lib/health";
 import { motionTokens, springs } from "../lib/motion-tokens";
@@ -7,6 +7,55 @@ import { useSafeMotion } from "../hooks/useSafeMotion";
 
 export function Dot({ tone }: { tone: Tone }) {
   return <span className={`dot dot-${tone}`} aria-hidden="true" />;
+}
+
+export interface TabItem<T extends string> {
+  id: T;
+  label: ReactNode;
+  /** Shown as a quiet count; also read with the label. */
+  count?: number;
+}
+
+/**
+ * Segmented filter with the WAI-ARIA tabs keyboard model: only the selected
+ * tab is in the Tab order; ←/→ move and select, Home/End jump to the ends.
+ */
+export function Tabs<T extends string>({ label, items, value, onChange, layoutId }: { label: string; items: TabItem<T>[]; value: T; onChange: (v: T) => void; layoutId: string }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const n = items.length;
+    const j = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+    if (j < 0) return;
+    e.preventDefault();
+    onChange(items[j].id);
+    refs.current[j]?.focus();
+  };
+  return (
+    <div className="tabs" role="tablist" aria-label={label}>
+      {items.map((t, i) => {
+        const on = t.id === value;
+        return (
+          <button
+            key={t.id}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            tabIndex={on ? 0 : -1}
+            className={on ? "tab active" : "tab"}
+            onClick={() => onChange(t.id)}
+            onKeyDown={(e) => onKey(e, i)}
+          >
+            {on && <motion.span layoutId={layoutId} className="tab-bg" transition={springs.snappy} />}
+            <span>{t.label}</span>
+            {t.count ? <span className="tab-count">{t.count}</span> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 /** Crossfades when the *meaning* changes, not on every % tick. */
