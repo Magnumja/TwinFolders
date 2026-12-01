@@ -1,0 +1,89 @@
+// Regression tests for first-access and decision paths, written against what
+// the person sees and can do (not against helper return values).
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import type { DeviceView, FolderConflicts, FolderView, Overview, Role, Workspace } from "../types";
+
+const invoke = vi.fn(async (cmd: string) => {
+  if (cmd === "list_invites") return { open: [], matches: {} };
+  if (cmd === "get_remote_access") return { problem: null, machines: [] };
+  return [];
+});
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string) => invoke(cmd) }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: async () => true, open: async () => null }));
+
+const { OverviewView, ComputersView } = await import("./Views");
+const { RoleContext } = await import("./Team");
+const { WorkspaceContext } = await import("./Invite");
+
+beforeAll(() => {
+  // The link card measures its lanes; jsdom has no ResizeObserver.
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
+afterEach(cleanup);
+
+const actions = () => ({ refresh: vi.fn(async () => {}), refreshConflicts: vi.fn(async () => {}), add: vi.fn(), ignores: vi.fn(), versions: vi.fn(), share: vi.fn(), go: vi.fn() });
+const ov = (p: Partial<Overview> = {}): Overview => ({ myId: "MACANA0-AAAAAAA", myName: "MacBook", devices: [], folders: [], pendingDevices: [], pendingFolders: [], ...p });
+const peer: DeviceView = { id: "WINCASA-AAAAAAA", name: "PC-de-Casa", connected: true, paused: false, address: "tcp://100.1.1.1:22000", lastSeen: "2026-11-30T10:00:00Z", inRate: 0, outRate: 0 };
+const folder: FolderView = { id: "f", label: "Contratos", path: "/x/Contratos", health: { kind: "upToDate" }, needBytes: 0, globalBytes: 10, lastSync: null, peers: [{ deviceId: peer.id, name: peer.name, connected: true, completion: 100 }] };
+
+function inRole(role: Role, ws: Workspace, ui: React.ReactNode) {
+  return render(
+    <WorkspaceContext.Provider value={{ ws, reload: () => {} }}>
+      <RoleContext.Provider value={role}>{ui}</RoleContext.Provider>
+    </WorkspaceContext.Provider>,
+  );
+}
+
+describe("first access", () => {
+  it("a central with no computers can start its first invite (overview and Computadores)", async () => {
+    const a = actions();
+    const home = inRole("hub", { role: "hub" }, <OverviewView overview={ov()} profile={null} conflicts={[]} actions={a} />);
+    expect(home.getByRole("heading", { name: "Convide o primeiro computador do time." })).toBeTruthy();
+    fireEvent.click(home.getByRole("button", { name: "Convidar computador" }));
+    expect(await home.findByRole("dialog", { name: "Convidar computador" })).toBeTruthy();
+    expect(home.getByRole("button", { name: "Gerar convite" })).toBeTruthy();
+    cleanup();
+
+    const computers = inRole("hub", { role: "hub" }, <ComputersView overview={ov()} actions={a} />);
+    fireEvent.click(computers.getByRole("button", { name: "Convidar computador" }));
+    expect(await computers.findByRole("button", { name: "Gerar convite" })).toBeTruthy();
+    // the ID route stays available as the dialog's other tab, not as the first step
+    expect(computers.getByRole("tab", { name: "Pelo ID" })).toBeTruthy();
+  });
+
+  it("a first team computer gets to the invite field from 'Colar convite'", async () => {
+    const ui = inRole("member", { role: "member" }, <OverviewView overview={ov()} profile={null} conflicts={[]} actions={actions()} />);
+    fireEvent.click(ui.getByRole("button", { name: "Colar convite" }));
+    await waitFor(() => expect(document.activeElement?.id).toBe("convite"));
+    cleanup();
+    // and in Computadores, where the same field must exist on first access too
+    const c = inRole("member", { role: "member" }, <ComputersView overview={ov()} actions={actions()} />);
+    expect(c.container.querySelector("#convite")).toBeTruthy();
+  });
+});
+
+describe("headline and action agree", () => {
+  it("a single conflict offers 'Comparar versões' and goes to it", () => {
+    const a = actions();
+    const one: FolderConflicts[] = [{ folderId: "f", label: "Contratos", truncated: false, conflicts: [{ conflictPath: "a.sync-conflict.docx", originalPath: "a.docx", deviceShortId: "WINCASA", when: "2026-11-30T10:00:00Z", conflictSize: 2, originalSize: 1 }] }];
+    const ui = inRole("personal", { role: "personal" }, <OverviewView overview={ov({ devices: [peer], folders: [folder] })} profile={null} conflicts={one} actions={a} />);
+    expect(ui.getByRole("heading", { name: "Um arquivo precisa de você." })).toBeTruthy();
+    expect(ui.queryByRole("button", { name: /Adicionar pasta/ })).toBeNull();
+    fireEvent.click(ui.getByRole("button", { name: "Comparar versões" }));
+    expect(a.go).toHaveBeenCalledWith("pending");
+  });
+
+  it("a team computer waiting for approval is not invited to redo anything", () => {
+    const hub = { ...peer, name: "MacBook da Central", connected: false, lastSeen: null };
+    const ui = inRole("member", { role: "member", hubName: "MacBook da Central", joining: { code: "K7Q2-M9XD", originalName: "Notebook" } }, <OverviewView overview={ov({ devices: [hub] })} profile={null} conflicts={[]} actions={actions()} />);
+    expect(ui.getByRole("heading", { name: "Esperando a central aprovar este computador." })).toBeTruthy();
+    expect(ui.queryByRole("button", { name: "Colar convite" })).toBeNull();
+    expect(ui.container.querySelector("#convite")).toBeNull();
+  });
+});

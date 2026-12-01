@@ -169,6 +169,8 @@ function AppShell() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (modalOpen || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Dialogs owned by a screen (connect, computer detail) block shortcuts too.
+      if (document.querySelector('[aria-modal="true"]')) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
       const i = Number(e.key) - 1;

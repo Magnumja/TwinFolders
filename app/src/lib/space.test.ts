@@ -55,7 +55,7 @@ describe("connection is not synchronization", () => {
       pendingDevices: [{ deviceId: "NEW", name: "Notebook", address: "", time: "" }],
       pendingFolders: [{ folderId: "x", offeredBy: "WIN1234-X", label: "Modelos", time: "" }],
     });
-    expect(hero(pend, 0)).toEqual({ title: "Dois pedidos esperam a sua decisão.", sub: "Um computador pediu para entrar e uma pasta foi oferecida. Nada é aceito sem a sua escolha." });
+    expect(hero(pend, 0)).toEqual({ title: "Dois pedidos esperam a sua decisão.", sub: "Um computador pediu para entrar e uma pasta foi oferecida. Nada é aceito sem a sua escolha.", next: "request" });
     // conflicts still come first
     expect(hero(pend, 1).title).toBe("Um arquivo precisa de você.");
   });
@@ -67,7 +67,7 @@ describe("connection is not synchronization", () => {
       { deviceId: "C-1", name: "PC-Recepcao", connected: false, completion: 100 },
     ];
     const o = ov({ devices: team, folders: [folder({ peers })] });
-    expect(hero(o, 0, "hub")).toEqual({ title: "Em dia aqui. Parte do time está offline.", sub: "PC-Recepcao recebe as mudanças quando ficar online." });
+    expect(hero(o, 0, "hub")).toEqual({ title: "Em dia aqui. Parte do time está offline.", sub: "PC-Recepcao recebe as mudanças quando ficar online.", next: "add" });
     const sending = ov({ devices: team, folders: [folder({ peers: [{ ...peers[0], completion: 40 }] })] });
     expect(hero(sending, 0, "hub").title).toBe("Atualizando os computadores do time.");
     const all = ov({ devices: [team[0]], folders: [folder({ peers: [peers[0]] })] });

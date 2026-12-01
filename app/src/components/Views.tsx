@@ -19,6 +19,7 @@ import {
   osLabel,
   totals,
   type FolderTab,
+  type NextStep,
 } from "../lib/space";
 import { motionTokens } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
@@ -54,6 +55,40 @@ import {
 export type LinkState = "flow" | "on" | "off" | "none";
 
 const FILE_MANAGER = typeof navigator !== "undefined" && navigator.userAgent.includes("Windows") ? "Explorer" : "Finder";
+
+/**
+ * After a click on a summary: wait until the target exists (screens swap with
+ * an animation), then bring it into view and move focus there, so nobody has
+ * to look again for what the app just pointed at.
+ */
+function landOn(id: string) {
+  const t0 = performance.now();
+  const step = () => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView?.({ block: "center" });
+      el.focus({ preventScroll: true });
+    } else if (performance.now() - t0 < 2000) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/** A team computer's way in: the central's invite, pasted here. */
+function JoinPanel({ onJoined }: { onJoined: () => void }) {
+  return (
+    <section className="panel" aria-labelledby="join-title">
+      <div className="panel-head">
+        <div>
+          <h2 id="join-title">Cole o convite da central</h2>
+          <p className="sub">É o texto que começa com twinfolders-convite:, enviado por quem cuida da central. Este computador entra no time e só se conecta a ela.</p>
+        </div>
+      </div>
+      <div className="invite-body">
+        <JoinInvite onJoined={onJoined} />
+      </div>
+    </section>
+  );
+}
 
 /** Aggregate state of the connection between this computer and its peers. */
 export function linkState(devices: DeviceView[]): LinkState {
@@ -330,6 +365,8 @@ function FolderRow({ f, actions, compact, devices }: { f: FolderView; actions: A
 }
 
 export function FoldersTable({ folders, actions, limit, compact, title = "Suas pastas", devices, bare }: { folders: FolderView[]; actions: Actions; limit?: number; compact?: boolean; title?: string; devices?: DeviceView[]; bare?: boolean }) {
+  // No other computer yet: adding a folder would have nowhere to go.
+  const noPeer = devices !== undefined && devices.length === 0;
   const [tab, setTab] = useState<FolderTab>("all");
   const [query, setQuery] = useState("");
   const syncing = folders.filter((f) => f.health.kind === "syncing" || f.health.kind === "scanning").length;
@@ -356,8 +393,8 @@ export function FoldersTable({ folders, actions, limit, compact, title = "Suas p
         <Empty
           icon={<IconFolder size={28} />}
           title="Nenhuma pasta ainda"
-          text="Escolha uma pasta para manter igual entre os seus computadores."
-          action={<button className="btn btn-primary" onClick={actions.add}><IconPlus /> Adicionar pasta</button>}
+          text={noPeer ? "Primeiro conecte outro computador. Depois, escolha a pasta que vai ficar igual nos dois." : "Escolha uma pasta para manter igual entre os seus computadores."}
+          action={noPeer ? <button className="btn" onClick={() => actions.go("computers")}>Ir para Computadores</button> : <button className="btn btn-primary" onClick={actions.add}><IconPlus /> Adicionar pasta</button>}
         />
       ) : (
         <>
@@ -448,18 +485,24 @@ function Callout({ tone, icon, title, text, onClick }: { tone: "wait" | "busy"; 
 
 function SideCallouts({ overview, conflicts, go }: { overview: Overview; conflicts: number; go: (v: View) => void }) {
   const name = (id: string) => overview.devices.find((d) => d.id === id)?.name || shortId(id);
+  const role = useRole();
   const pf = overview.pendingFolders;
-  const pd = overview.pendingDevices;
+  const pd = role === "member" ? [] : overview.pendingDevices; // only the central approves computers
+  // Same words and destination as the overview's main action: the click lands on the item.
+  const open = (id: string) => {
+    go("pending");
+    landOn(id);
+  };
   return (
     <AnimatePresence initial={false}>
       {conflicts > 0 && (
-        <Callout key="c" tone="wait" icon={<IconAlert />} title={conflicts === 1 ? "Resolver 1 conflito" : `Resolver ${conflicts} conflitos`} text="O mesmo arquivo mudou em dois lugares. Nada foi perdido." onClick={() => go("pending")} />
+        <Callout key="c" tone="wait" icon={<IconAlert />} title={conflicts === 1 ? "Comparar versões" : `Revisar ${conflicts} conflitos`} text="O mesmo arquivo mudou em dois computadores. As duas versões foram guardadas." onClick={() => open("conflitos")} />
       )}
       {pd.length > 0 && (
-        <Callout key="d" tone="busy" icon={<IconMonitor />} title={`${parseInviteTag(pd[0].name).name || shortId(pd[0].deviceId)} quer se conectar`} text="Aprove só se for um computador seu." onClick={() => go("pending")} />
+        <Callout key="d" tone="busy" icon={<IconMonitor />} title={`${parseInviteTag(pd[0].name).name || shortId(pd[0].deviceId)} quer se conectar`} text={role === "hub" ? "Confira a identidade antes de aprovar." : "Aprove só se for um computador seu."} onClick={() => open("pedidos")} />
       )}
       {pf.length > 0 && (
-        <Callout key="f" tone="busy" icon={<IconInbox />} title={`“${pf[0].label || pf[0].folderId}” espera por você`} text={`${name(pf[0].offeredBy)} quer compartilhar esta pasta.${pf.length > 1 ? ` E mais ${pf.length - 1}.` : ""}`} onClick={() => go("pending")} />
+        <Callout key="f" tone="busy" icon={<IconInbox />} title={`“${pf[0].label || pf[0].folderId}” espera por você`} text={`${name(pf[0].offeredBy)} quer compartilhar esta pasta.${pf.length > 1 ? ` E mais ${pf.length - 1}.` : ""}`} onClick={() => open("pedidos")} />
       )}
     </AnimatePresence>
   );
@@ -470,53 +513,43 @@ function SideCallouts({ overview, conflicts, go }: { overview: Overview; conflic
 export function OverviewView({ overview, profile, conflicts, actions }: { overview: Overview; profile: Profile | null; conflicts: FolderConflicts[]; actions: Actions }) {
   const role = useRole();
   const n = totalConflicts(conflicts);
+  // One rule decides the headline AND the step; below only turns the step into a button.
   const h = hero(overview, n, role);
   const team = role === "hub" || overview.devices.length > 1;
   const { ws } = useWorkspace();
-  const pend = (role === "member" ? 0 : overview.pendingDevices.length) + overview.pendingFolders.length;
+  const [inviting, setInviting] = useState(false);
   const errors = overview.folders.filter((f) => f.health.kind === "error").length;
-  // Take the person to the conflicts themselves, not only to the screen.
-  const reviewConflicts = () => {
-    actions.go("pending");
-    // The screen swap is animated: wait until the conflicts exist, then land on them.
-    const t0 = performance.now();
-    const land = () => {
-      const el = document.getElementById("conflitos");
-      if (el) {
-        el.scrollIntoView({ block: "start" });
-        el.focus({ preventScroll: true });
-      } else if (performance.now() - t0 < 2000) requestAnimationFrame(land);
-    };
-    requestAnimationFrame(land);
+  const requests = role === "member" ? 0 : overview.pendingDevices.length;
+  const offers = overview.pendingFolders.length;
+  const to = (v: View, id: string) => {
+    actions.go(v);
+    landOn(id);
   };
-  // The headline and the highlighted action tell the same story: error > conflict > request.
-  // When something waits on the person, resolving it is the one primary action;
-  // adding a folder stays in Pastas and on the N shortcut.
-  const action =
-    role === "member" && overview.devices.length === 0 ? (
-      <PressButton className="btn btn-primary" onClick={() => actions.go("computers")}>
-        Colar convite
-      </PressButton>
-    ) : errors > 0 ? (
-      <PressButton className="btn btn-primary" onClick={() => actions.go("folders")}>
-        <IconAlert /> Ver {errors === 1 ? "pasta com erro" : "pastas com erro"}
-      </PressButton>
-    ) : n > 0 ? (
-      <PressButton className="btn btn-primary" onClick={reviewConflicts}>
-        <IconAlert /> Revisar {n === 1 ? "conflito" : "conflitos"}
-      </PressButton>
-    ) : pend > 0 ? (
-      <PressButton className="btn btn-primary" onClick={() => actions.go("pending")}>
-        <IconInbox /> Revisar {pend === 1 ? "pedido" : "pedidos"}
-      </PressButton>
-    ) : overview.devices.some((d) => d.connected || d.lastSeen) ? (
-      <AddButton onClick={actions.add} />
-    ) : undefined;
+  const primary = (label: ReactNode, onClick: () => void) => (
+    <PressButton className="btn btn-primary" onClick={onClick}>
+      {label}
+    </PressButton>
+  );
+  const STEP: Record<NextStep, () => ReactNode> = {
+    "paste-invite": () => primary("Colar convite", () => landOn("convite")),
+    invite: () => primary(<><IconPlus /> Convidar computador</>, () => setInviting(true)),
+    error: () => primary(<><IconAlert /> Ver {errors === 1 ? "pasta com erro" : "pastas com erro"}</>, () => actions.go("folders")),
+    conflict: () => primary(<><IconAlert /> Comparar versões</>, () => to("pending", "conflitos")),
+    conflicts: () => primary(<><IconAlert /> Revisar conflitos</>, () => to("pending", "conflitos")),
+    request: () => primary(<><IconInbox /> Revisar {requests + offers === 1 ? "pedido" : "pedidos"}</>, () => to("pending", "pedidos")),
+    "folder-offer": () => primary(<><IconInbox /> Ver {offers === 1 ? "pasta oferecida" : "pastas oferecidas"}</>, () => to("pending", "pedidos")),
+    add: () => <AddButton onClick={actions.add} />,
+  };
+  const firstJoin = role === "member" && overview.devices.length === 0 && !ws.joining;
   return (
     <div className="view">
-      <Hero title={h.title} sub={h.sub} action={action} />
-      {/* An invited computer joins through the central, never by ID pairing. */}
-      {role === "member" ? <JoinWaiting ws={ws} /> : <ConnectGuide overview={overview} onChanged={actions.refresh} onAddFolder={actions.add} go={actions.go} />}
+      <Hero title={h.title} sub={h.sub} action={h.next ? STEP[h.next]() : undefined} />
+      {/* An invited computer joins through the central; the central starts with an invite. */}
+      {role === "member" ? (
+        firstJoin ? <JoinPanel onJoined={actions.refresh} /> : <JoinWaiting ws={ws} />
+      ) : role === "hub" && overview.devices.length === 0 ? null : (
+        <ConnectGuide overview={overview} onChanged={actions.refresh} onAddFolder={actions.add} go={actions.go} />
+      )}
       {overview.devices.length > 0 && (team ? <TeamStrip devices={overview.devices} onManage={() => actions.go("computers")} /> : <LinkCard overview={overview} profile={profile} />)}
       {overview.folders.length > 0 && <div className="split">
         <FoldersTable folders={overview.folders} actions={actions} limit={6} compact devices={overview.devices} />
@@ -525,6 +558,9 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
           <SideCallouts overview={overview} conflicts={n} go={actions.go} />
         </div>
       </div>}
+      <AnimatePresence>
+        {inviting && <ConnectDialog key="connect" overview={overview} onClose={() => setInviting(false)} onChanged={actions.refresh} />}
+      </AnimatePresence>
     </div>
   );
 }
@@ -532,9 +568,13 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
 export function FoldersView({ overview, actions }: { overview: Overview; actions: Actions }) {
   const role = useRole();
   const summary = folderSummary(overview.folders.length, formatBytes(overview.folders.reduce((n, f) => n + f.globalBytes, 0)));
-  const sub = overview.devices.length > 1 || role === "hub"
-    ? `${summary}. Cada uma fica igual nos computadores com quem é compartilhada (⋯ → Compartilhar com…).`
-    : `${summary}. Tudo aqui fica igual nos dois computadores.`;
+  // Only point at "Compartilhar com…" where the role can actually share.
+  const sub =
+    role === "member"
+      ? `${summary}. Cada uma fica igual nos computadores que a compartilham com você.`
+      : overview.devices.length > 1 || role === "hub"
+        ? `${summary}. Cada uma fica igual nos computadores com quem é compartilhada (⋯ → Compartilhar com…).`
+        : `${summary}. Tudo aqui fica igual nos dois computadores.`;
   return (
     <div className="view">
       <Hero title="Suas pastas" sub={sub} action={overview.devices.length > 0 ? <AddButton onClick={actions.add} /> : undefined} />
@@ -562,7 +602,7 @@ export function ComputersView({ overview, actions }: { overview: Overview; profi
   const headerActions = (
     <div className="hero-actions">
       <IdChip id={overview.myId} />
-      {role !== "member" && !guided && (
+      {(role === "hub" || (role !== "member" && !guided)) && (
         <PressButton className="btn btn-primary" onClick={() => setConnecting(true)}>
           <IconPlus /> {role === "hub" ? "Convidar computador" : "Conectar computador"}
         </PressButton>
@@ -579,20 +619,8 @@ export function ComputersView({ overview, actions }: { overview: Overview; profi
       <JoinWaiting ws={ws} />
       {overview.devices.length > 0 && <DeviceGrid overview={overview} onChanged={actions.refresh} />}
       {role !== "member" && (overview.devices.length > 0 || role === "hub") && <OfficeSecurity overview={overview} role={role === "hub" ? "hub" : "personal"} />}
-      {guided && role !== "member" && <ConnectGuide overview={overview} onChanged={actions.refresh} onAddFolder={actions.add} go={actions.go} />}
-      {role !== "hub" && overview.devices.length === 0 && !guided && (
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h2>Recebeu um convite da central do escritório?</h2>
-              <p className="sub">Cole aqui o texto que começa com twinfolders-convite:. Este computador entra no time e só se conecta à central.</p>
-            </div>
-          </div>
-          <div className="invite-body">
-            <JoinInvite onJoined={actions.refresh} />
-          </div>
-        </section>
-      )}
+      {guided && role === "personal" && <ConnectGuide overview={overview} onChanged={actions.refresh} onAddFolder={actions.add} go={actions.go} />}
+      {role !== "hub" && overview.devices.length === 0 && (role === "member" || !guided) && !ws.joining && <JoinPanel onJoined={actions.refresh} />}
       {role === "member" && overview.devices.length > 0 && !ws.joining && (
         <p className="sub view-note">Novos computadores são incluídos pela central. Para trocar de central, mude o papel deste computador em Preferências.</p>
       )}
@@ -610,10 +638,12 @@ export function PendingView({ overview, conflicts, actions }: { overview: Overvi
   const nothing = n === 0 && overview.pendingDevices.length === 0 && overview.pendingFolders.length === 0;
   return (
     <div className="view">
-      <Hero title={nothing ? "Nada esperando por você." : "O que precisa de você"} sub="Pedidos de pareamento, pastas oferecidas e conflitos. Nada é aceito sem a sua escolha." />
+      <Hero
+        title={nothing ? "Nada esperando por você." : "O que precisa de você"}
+        sub={nothing ? "Quando um computador pedir para entrar, uma pasta for oferecida ou um arquivo tiver duas versões, aparece aqui e numa notificação." : "Pedidos de computadores, pastas oferecidas e arquivos com duas versões. Nada é aceito sem a sua escolha."}
+      />
       <Pending overview={overview} onChange={actions.refresh} />
       <Conflicts all={conflicts} overview={overview} onChange={actions.refreshConflicts} />
-      {nothing && <Empty icon={<IconInbox size={28} />} title="Tudo em dia" text="Quando outro computador pedir algo, aparece aqui e numa notificação." />}
     </div>
   );
 }

@@ -1,9 +1,13 @@
 import type { FolderView, Overview, Role } from "../types";
 import { behindComputers, namesList, others } from "./team";
 
+/** The one step the overview offers for the current state (decided together with the headline). */
+export type NextStep = "invite" | "paste-invite" | "error" | "conflict" | "conflicts" | "request" | "folder-offer" | "add";
+
 export interface Hero {
   title: string;
   sub: string;
+  next?: NextStep;
 }
 
 const NUM = ["", "Um", "Dois", "Três", "Quatro", "Cinco"];
@@ -60,20 +64,19 @@ export function linkSummary(o: Overview, role: Role = "personal"): string {
 export function hero(o: Overview, conflicts: number, role: Role = "personal"): Hero {
   const other = others(o.devices.length, role);
   if (o.devices.length === 0) {
-    if (role === "member") return { title: "Entre no escritório com o convite.", sub: "Cole o convite que a central enviou. Este computador passa a falar só com ela." };
-    return {
-      title: "Vamos conectar seus computadores.",
-      sub: "Siga os passos abaixo. Leva um minuto e você só faz uma vez.",
-    };
+    if (role === "member") return { title: "Entre no escritório com o convite.", sub: "Cole o convite que a central enviou. Este computador passa a falar só com ela.", next: "paste-invite" };
+    if (role === "hub") return { title: "Convide o primeiro computador do time.", sub: "Gere um convite, escolha as pastas que ele recebe e envie a quem vai usar o computador.", next: "invite" };
+    return { title: "Vamos conectar seus computadores.", sub: "Siga os passos abaixo. Leva um minuto e você só faz uma vez." };
   }
   if (o.folders.some((f) => f.health.kind === "error")) {
-    return { title: "Algo precisa de atenção.", sub: "Uma ou mais pastas pararam com erro. Veja os detalhes abaixo." };
+    return { title: "Algo precisa de atenção.", sub: "Uma ou mais pastas pararam com erro. A mensagem na pasta diz o que corrigir.", next: "error" };
   }
   if (conflicts > 0) {
     const n = conflicts <= 5 ? NUM[conflicts] : String(conflicts);
     return {
       title: conflicts === 1 ? "Um arquivo precisa de você." : `${n} arquivos precisam de você.`,
       sub: "Foram alterados em mais de um computador. As duas versões foram guardadas: escolha qual manter.",
+      next: conflicts === 1 ? "conflict" : "conflicts",
     };
   }
   // A decision waiting on the person outranks every routine status.
@@ -81,20 +84,19 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
   const pend = devReq + o.pendingFolders.length;
   if (pend > 0) {
     const parts: string[] = [];
-    if (devReq) parts.push(o.pendingDevices.length === 1 ? "um computador pediu para entrar" : `${o.pendingDevices.length} computadores pediram para entrar`);
+    if (devReq) parts.push(devReq === 1 ? "um computador pediu para entrar" : `${devReq} computadores pediram para entrar`);
     if (o.pendingFolders.length) parts.push(o.pendingFolders.length === 1 ? "uma pasta foi oferecida" : `${o.pendingFolders.length} pastas foram oferecidas`);
     const what = parts.join(" e ");
     return {
       title: pend === 1 ? "Um pedido espera a sua decisão." : `${pend <= 5 ? NUM[pend] : pend} pedidos esperam a sua decisão.`,
       sub: `${what.charAt(0).toUpperCase()}${what.slice(1)}. Nada é aceito sem a sua escolha.`,
+      next: devReq ? "request" : "folder-offer",
     };
   }
   if (!o.devices.some((d) => d.connected || d.lastSeen)) {
+    // The next move belongs to someone else: say who, offer nothing to redo.
     if (role === "member") {
-      return {
-        title: "Esperando a central aprovar este computador.",
-        sub: "O pedido já foi enviado. Se demorar, avise quem cuida da central do escritório.",
-      };
+      return { title: "Esperando a central aprovar este computador.", sub: "O pedido já foi enviado. Se demorar, avise quem cuida da central do escritório." };
     }
     return {
       title: o.devices.length > 1 ? "Falta aprovar nos outros computadores." : "Falta aprovar no outro computador.",
@@ -110,13 +112,13 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
   // Connected. Whether things are current is the folders' call, not the link's.
   switch (folderState(o.folders)) {
     case "none":
-      return { title: "Conectados. Falta escolher uma pasta.", sub: "Adicione uma pasta para ela ficar igual nos computadores conectados." };
+      return { title: "Conectados. Falta escolher uma pasta.", sub: "Adicione uma pasta para ela ficar igual nos computadores conectados.", next: "add" };
     case "syncing":
-      return { title: "Sincronizando suas pastas.", sub: "Pode continuar usando os arquivos; a atualização segue em segundo plano." };
+      return { title: "Sincronizando suas pastas.", sub: "Pode continuar usando os arquivos; a atualização segue em segundo plano.", next: "add" };
     case "waiting":
-      return { title: "Conectados. Há pastas aguardando atualização.", sub: `Algumas pastas continuam quando ${other} ficar online.` };
+      return { title: "Conectados. Há pastas aguardando atualização.", sub: `Algumas pastas continuam quando ${other} ficar online.`, next: "add" };
     case "paused":
-      return { title: "Suas pastas estão pausadas.", sub: "Nada muda até você retomar. Você pode retomar quando quiser." };
+      return { title: "Suas pastas estão pausadas.", sub: "Nada muda até você retomar. Você pode retomar quando quiser.", next: "add" };
     default: {
       // Current here; only claim "everywhere" when every computer confirmed it.
       const behind = behindComputers(o);
@@ -125,6 +127,7 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
         return {
           title: role === "hub" ? "Atualizando os computadores do time." : `Enviando as mudanças para ${namesList(sending.map((b) => b.name))}.`,
           sub: "As pastas já estão em dia neste computador; os outros recebem em seguida.",
+          next: "add",
         };
       }
       if (behind.length > 0) {
@@ -132,12 +135,13 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
         return {
           title: role === "hub" ? "Em dia aqui. Parte do time está offline." : "Em dia neste computador.",
           sub: `${namesList(behind.map((b) => b.name))} ${one ? "recebe" : "recebem"} as mudanças quando ${one ? "ficar" : "ficarem"} online.`,
+          next: "add",
         };
       }
-    }
       return role === "hub"
-        ? { title: "O escritório está em dia.", sub: "As pastas estão atualizadas nos computadores conectados." }
-        : { title: "Tudo em dia.", sub: "Suas pastas estão iguais nos computadores conectados." };
+        ? { title: "O escritório está em dia.", sub: "As pastas estão atualizadas nos computadores conectados.", next: "add" }
+        : { title: "Tudo em dia.", sub: "Suas pastas estão iguais nos computadores conectados.", next: "add" };
+    }
   }
 }
 

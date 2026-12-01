@@ -496,7 +496,7 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .role-picker legend { margin-bottom: 6px; }
 
 /* Invites (Fatia 9) */
-.invite-body { padding: 0 20px 18px; display: flex; flex-direction: column; gap: 12px; }
+.invite-body { padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 12px; } /* breathing room under the panel head */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-check { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; }
 .chip-check.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, transparent); }

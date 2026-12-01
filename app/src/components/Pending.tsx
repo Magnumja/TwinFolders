@@ -68,7 +68,7 @@ export function Pending({ overview, onChange }: { overview: Overview; onChange: 
     <AnimatePresence initial={false}>
       {!empty && (
     <motion.section key="pending" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={m.fade}>
-      <h2>Pedidos <span className="count count-wait">{(role === "member" ? 0 : pendingDevices.length) + pendingFolders.length}</span></h2>
+      <h2 id="pedidos" tabIndex={-1}>Pedidos <span className="count count-wait">{(role === "member" ? 0 : pendingDevices.length) + pendingFolders.length}</span></h2>
       <div className="list">
         <AnimatePresence mode="popLayout" initial={false}>
         {pendingDevices.map((d) => {

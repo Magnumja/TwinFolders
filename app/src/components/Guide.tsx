@@ -230,8 +230,16 @@ const FAQ: { q: string; a: ReactNode }[] = [
     a: "Confira se o TwinFolders está aberto nele e se os dois estão na mesma rede (ou no Tailscale, quando longe). Na primeira vez, o pedido ainda precisa ser aprovado em Pendências no outro computador — ou pela central, num escritório. Esta tela muda sozinha quando ele se conectar.",
   },
   {
-    q: "Uma pasta parou de atualizar",
+    q: "Onde colo o convite?",
+    a: "No computador que vai entrar no time: na Visão geral, o botão Colar convite leva direto ao campo (ele também está em Computadores). Depois de enviar, quem age é a central: ela confere o computador e aprova a entrada em Pendências.",
+  },
+  {
+    q: "Por que minha pasta está esperando?",
     a: "Veja a situação dela em Pastas. “Aguardando outro computador” só quer dizer que ele está desligado ou sem rede: as mudanças seguem sozinhas quando ele voltar. “Pausada” volta com Retomar, na própria linha. Se aparecer um erro, a mensagem embaixo do nome diz o que corrigir, como a permissão para gravar na pasta.",
+  },
+  {
+    q: "Como escolho entre duas versões?",
+    a: "Em Pendências, cada arquivo mostra a versão atual e a cópia lado a lado, com tamanho, data e de qual computador veio. Manter a atual descarta a cópia; Usar a cópia troca a atual por ela; Manter as duas guarda as duas. A versão descartada fica no histórico de versões da pasta.",
   },
   {
     q: "Os dois computadores precisam estar ligados?",
@@ -239,7 +247,7 @@ const FAQ: { q: string; a: ReactNode }[] = [
   },
   {
     q: "E se eu mudar o mesmo arquivo nos dois?",
-    a: "Nada se perde. O TwinFolders guarda as duas versões e pergunta em Pendências qual manter: a atual, a cópia ou as duas.",
+    a: "O TwinFolders guarda as duas versões e pergunta em Pendências qual manter: a atual, a cópia ou as duas.",
   },
   {
     q: "Apagar aqui apaga lá?",

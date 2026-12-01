@@ -193,7 +193,7 @@ export function JoinInvite({ onJoined }: { onJoined: () => void }) {
     <div className="join-invite">
       <label className="field">
         <span className="field-label">Convite da central</span>
-        <textarea rows={3} placeholder="twinfolders-convite:…" value={text} onChange={(e) => read(e.target.value)} spellCheck={false} />
+        <textarea id="convite" rows={3} placeholder="twinfolders-convite:…" value={text} onChange={(e) => read(e.target.value)} spellCheck={false} />
       </label>
       {preview && (
         <div className="notice notice-ok">
