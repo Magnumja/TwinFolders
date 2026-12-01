@@ -163,7 +163,7 @@ function AppShell() {
     await Promise.all([refresh(), refreshConflicts()]);
   }, [refresh, refreshConflicts]);
 
-  // Keyboard: 1–4 switch screens, N adds a folder, R refreshes. Ignored
+  // Keyboard: 1–6 switch screens, N adds a folder, R refreshes. Ignored
   // while typing or when a dialog is open.
   const modalOpen = adding || !!editing || !!versioning || prefs || !!sharing;
   useEffect(() => {

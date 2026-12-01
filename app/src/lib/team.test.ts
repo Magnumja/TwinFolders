@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceView, FolderView, Overview } from "../types";
-import { foldersByDevice, others, sharedWith, teamLine, validSelection } from "./team";
+import { behindComputers, folderReach, foldersByDevice, namesList, others, reachText, sharedWith, teamLine, validSelection } from "./team";
 
 const dev = (id: string, name: string, connected = true): DeviceView => ({ id, name, connected, paused: false, address: "", lastSeen: null, inRate: 0, outRate: 0 });
 const folder = (id: string, peers: string[]): FolderView =>
@@ -42,5 +42,29 @@ describe("team helpers", () => {
     expect(validSelection(["A", "A"], devices)).toBe(false);
     expect(validSelection(["A", "Z"], devices)).toBe(false);
     expect(validSelection(["A", "C"], devices)).toBe(true);
+  });
+});
+
+describe("folder reach", () => {
+  const peer = (deviceId: string, name: string, connected: boolean, completion: number) => ({ deviceId, name, connected, completion });
+  const shared = (peers: ReturnType<typeof peer>[], kind: "upToDate" | "paused" = "upToDate") =>
+    ({ id: "f", label: "F", path: "/f", health: { kind }, needBytes: 0, globalBytes: 0, lastSync: null, peers }) as FolderView;
+
+  it("never counts an offline computer as current, and names who is missing", () => {
+    const f = shared([peer("A", "note-1", true, 100), peer("B", "note-2", true, 70), peer("C", "pc-recepcao", false, 100)]);
+    expect(folderReach(f)).toEqual({ total: 3, behind: [{ name: "note-2", offline: false }, { name: "pc-recepcao", offline: true }] });
+    expect(reachText(folderReach(f).behind)).toBe("Enviando para note-2");
+    expect(reachText([{ name: "pc-recepcao", offline: true }])).toBe("pc-recepcao recebe quando ficar online");
+    expect(reachText([{ name: "a", offline: true }, { name: "b", offline: true }])).toBe("a e b recebem quando ficarem online");
+    expect(folderReach(shared([peer("A", "note-1", true, 100)])).behind).toEqual([]);
+  });
+
+  it("lists each lagging computer once and ignores paused folders", () => {
+    const o = {
+      devices: [],
+      folders: [shared([peer("C", "pc", false, 100)]), shared([peer("C", "pc", false, 100)]), shared([peer("B", "x", true, 10)], "paused")],
+    } as unknown as Overview;
+    expect(behindComputers(o)).toEqual([{ name: "pc", offline: true }]);
+    expect(namesList(["a", "b", "c", "d"])).toBe("a, b e mais 2");
   });
 });

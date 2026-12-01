@@ -25,6 +25,46 @@ export function foldersByDevice(o: Overview): Map<string, FolderView[]> {
   return m;
 }
 
+/** A computer that has not confirmed the latest version of a folder. */
+export interface Behind {
+  name: string;
+  /** Offline: it gets the changes when it comes back (a normal wait, not a fault). */
+  offline: boolean;
+}
+
+/**
+ * Who a folder has really reached. Being up to date *here* says nothing
+ * about the others: a computer counts as current only while connected and at
+ * 100%. Offline ones are "not confirmed", never assumed current.
+ */
+export function folderReach(f: FolderView): { total: number; behind: Behind[] } {
+  const behind = f.peers.filter((p) => !p.connected || p.completion < 100).map((p) => ({ name: p.name || shortId(p.deviceId), offline: !p.connected }));
+  return { total: f.peers.length, behind };
+}
+
+/** Computers missing something in any active (non-paused) folder, once each. */
+export function behindComputers(o: Overview): Behind[] {
+  const m = new Map<string, Behind>();
+  for (const f of o.folders) {
+    if (f.health.kind === "paused") continue;
+    for (const p of f.peers) if (!p.connected || p.completion < 100) m.set(p.deviceId, { name: p.name || shortId(p.deviceId), offline: !p.connected });
+  }
+  return [...m.values()];
+}
+
+/** "PC-Recepcao", "A e B", "A, B e mais 2". */
+export function namesList(names: string[]): string {
+  if (names.length <= 2) return names.join(" e ");
+  return `${names.slice(0, 2).join(", ")} e mais ${names.length - 2}`;
+}
+
+/** The reach line under a folder that is up to date here but not everywhere. */
+export function reachText(behind: Behind[]): string {
+  const sending = behind.filter((b) => !b.offline);
+  if (sending.length > 0) return `Enviando para ${namesList(sending.map((b) => b.name))}`;
+  return behind.length === 1 ? `${behind[0].name} recebe quando ficar online` : `${namesList(behind.map((b) => b.name))} recebem quando ficarem online`;
+}
+
 /** Names of the computers a folder goes to, for the folder row. */
 export function sharedWith(f: FolderView, devices: DeviceView[]): string {
   const names = f.peers.map((p) => deviceName(devices.find((d) => d.id === p.deviceId), p.deviceId));

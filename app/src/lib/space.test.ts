@@ -60,6 +60,25 @@ describe("connection is not synchronization", () => {
     expect(hero(pend, 1).title).toBe("Um arquivo precisa de você.");
   });
 
+  it("hub: no global 'em dia' while part of the team has not confirmed", () => {
+    const team = [dev({ id: "A-1", name: "Notebook-Bruno" }), dev({ id: "C-1", name: "PC-Recepcao", connected: false, lastSeen: "2026-11-16T10:00:00Z" })];
+    const peers = [
+      { deviceId: "A-1", name: "Notebook-Bruno", connected: true, completion: 100 },
+      { deviceId: "C-1", name: "PC-Recepcao", connected: false, completion: 100 },
+    ];
+    const o = ov({ devices: team, folders: [folder({ peers })] });
+    expect(hero(o, 0, "hub")).toEqual({ title: "Em dia aqui. Parte do time está offline.", sub: "PC-Recepcao recebe as mudanças quando ficar online." });
+    const sending = ov({ devices: team, folders: [folder({ peers: [{ ...peers[0], completion: 40 }] })] });
+    expect(hero(sending, 0, "hub").title).toBe("Atualizando os computadores do time.");
+    const all = ov({ devices: [team[0]], folders: [folder({ peers: [peers[0]] })] });
+    expect(hero(all, 0, "hub").title).toBe("O escritório está em dia.");
+  });
+
+  it("member: speaks about the central, not about pairing", () => {
+    expect(hero(ov({}), 0, "member").title).toBe("Entre no escritório com o convite.");
+    expect(hero(ov({ devices: [dev({ connected: false })] }), 0, "member").title).toBe("Esperando a central aprovar este computador.");
+  });
+
   it("treats an offline computer as a calm wait, and ranks folder states", () => {
     expect(linkSummary(ov({ devices: [dev({ connected: false, lastSeen: "2026-11-16T10:00:00Z" })] }))).toBe("Esperando o outro computador ficar online para continuar.");
     expect(linkSummary(ov({ devices: [dev({ connected: false })] }))).toBe("Esperando o outro computador aprovar o pedido.");

@@ -33,7 +33,7 @@ import { OfficeSecurity } from "./OfficeSecurity";
 import { ActionMenu, type MenuItem } from "./Menu";
 import { ConnectDialog } from "./Connect";
 import { JoinInvite, JoinWaiting, OpenInvites, useWorkspace } from "./Invite";
-import { sharedWith, teamLine } from "../lib/team";
+import { folderReach, reachText, sharedWith, teamLine } from "../lib/team";
 import { parseInviteTag } from "../lib/invite";
 import {
   Dot,
@@ -273,6 +273,20 @@ function StatusCell({ f, onResume }: { f: FolderView; onResume: () => void }) {
       </span>
     );
   }
+  // Up to date *here*; say who has not confirmed it yet instead of a flat "Em dia".
+  if (f.health.kind === "upToDate") {
+    const { behind } = folderReach(f);
+    if (behind.length > 0) {
+      return (
+        <span className="status status-ok">
+          <span className="status-line">
+            <Dot tone="ok" /> Em dia aqui
+          </span>
+          <span className="status-reach">{reachText(behind)}</span>
+        </span>
+      );
+    }
+  }
   const offline = f.peers.filter((p) => !p.connected);
   const waiting = f.peers.length > 1 && offline.length > 0 ? `Esperando ${offline.length === 1 ? offline[0].name || "um computador" : `${offline.length} computadores`}` : `Esperando ${f.peers[0]?.name || "o outro computador"}`;
   const text = f.health.kind === "upToDate" ? "Em dia" : f.health.kind === "waitingForPeer" ? waiting : h.label;
@@ -456,11 +470,16 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
   const n = totalConflicts(conflicts);
   const h = hero(overview, n, role);
   const team = role === "hub" || overview.devices.length > 1;
+  const { ws } = useWorkspace();
   const pend = overview.pendingDevices.length + overview.pendingFolders.length;
   // When something waits on the person, resolving it is the one primary action;
   // adding a folder stays in Pastas and on the N shortcut.
   const action =
-    pend > 0 ? (
+    role === "member" && overview.devices.length === 0 ? (
+      <PressButton className="btn btn-primary" onClick={() => actions.go("computers")}>
+        Colar convite
+      </PressButton>
+    ) : pend > 0 ? (
       <PressButton className="btn btn-primary" onClick={() => actions.go("pending")}>
         <IconInbox /> Revisar {pend === 1 ? "pedido" : "pedidos"}
       </PressButton>
@@ -470,7 +489,8 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
   return (
     <div className="view">
       <Hero title={h.title} sub={h.sub} action={action} />
-      <ConnectGuide overview={overview} onChanged={actions.refresh} onAddFolder={actions.add} go={actions.go} />
+      {/* An invited computer joins through the central, never by ID pairing. */}
+      {role === "member" ? <JoinWaiting ws={ws} /> : <ConnectGuide overview={overview} onChanged={actions.refresh} onAddFolder={actions.add} go={actions.go} />}
       {overview.devices.length > 0 && (team ? <TeamStrip devices={overview.devices} onManage={() => actions.go("computers")} /> : <LinkCard overview={overview} profile={profile} />)}
       {overview.folders.length > 0 && <div className="split">
         <FoldersTable folders={overview.folders} actions={actions} limit={6} compact devices={overview.devices} />

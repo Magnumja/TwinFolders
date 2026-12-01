@@ -296,7 +296,7 @@ export function HelpView({ go }: { go: (v: View) => void }) {
       <section className="panel keys">
         <h2>Atalhos de teclado</h2>
         <dl className="key-list">
-          <div><dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Trocar de tela</dd></div>
+          <div><dt><kbd>1</kbd>–<kbd>6</kbd></dt><dd>Trocar de tela</dd></div>
           <div><dt><kbd>N</kbd></dt><dd>Adicionar pasta</dd></div>
           <div><dt><kbd>R</kbd></dt><dd>Atualizar agora</dd></div>
           <div><dt><kbd>Esc</kbd></dt><dd>Fechar janelas e menus</dd></div>

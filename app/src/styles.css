@@ -181,6 +181,10 @@ main { flex: 1; overflow-y: auto; scrollbar-gutter: stable; }
 /* in tight columns a status wraps instead of spilling into the next column or hiding words */
 .tr .status-line { white-space: normal; align-items: baseline; }
 .tr .status-line .dot { flex: none; transform: translateY(-1px); }
+/* who has not confirmed a folder yet: secondary, calm, never an error */
+.status-reach { font-size: var(--fs-meta); color: var(--muted); line-height: 1.35; }
+/* a panel made of only its head still needs bottom breathing room */
+.join-waiting .panel-head { padding-bottom: 18px; }
 .table.compact .col-when { display: none; }
 .status-line { white-space: nowrap; }
 .cell-name { display: flex; align-items: center; gap: 12px; min-width: 0; }

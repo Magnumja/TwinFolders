@@ -3,7 +3,7 @@
 // import.meta.env.DEV is true AND the URL has ?demo=, so production builds
 // never include it. Names and files are fictional.
 //
-//   ?demo=personal|hub|member  &state=ok|syncing|waiting|paused|offline|error|conflict|pending|empty
+//   ?demo=personal|hub|member  &state=ok|syncing|waiting|paused|offline|error|conflict|pending|empty|joining
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { ActivityEntry, FolderConflicts, FolderView, Overview, Role } from "../types";
 
@@ -26,14 +26,14 @@ export function installDemo(search: string) {
       : role === "member"
         ? [{ p: "MACCENT", name: "MacBook da Central" }]
         : [{ p: "WINCASA", name: "PC-de-Casa" }];
-  const offline = state === "offline";
+  const offline = state === "offline" || state === "joining";
   const devices = peers.map((x, i) => ({
     id: id(x.p),
     name: x.name,
     connected: !offline && !(role === "hub" && i === 2),
     paused: false,
     address: `tcp://100.101.2.${10 + i}:22000`,
-    lastSeen: ago(offline ? 95 : i === 2 ? 240 : 1),
+    lastSeen: state === "joining" ? null : ago(offline ? 95 : i === 2 ? 240 : 1),
     inRate: state === "syncing" && i === 0 ? 420_000 : 0,
     outRate: state === "syncing" && i === 0 ? 38_000 : 0,
   }));
@@ -46,6 +46,7 @@ export function installDemo(search: string) {
     error: ["error", "upToDate", "upToDate"],
     offline: ["waitingForPeer", "waitingForPeer", "upToDate"],
     empty: [],
+    joining: [],
   };
   const labels = ["Clientes", "Contratos 2026", "Financeiro"];
   const health = (k: string): FolderView["health"] =>
@@ -99,7 +100,7 @@ export function installDemo(search: string) {
         case "get_profile":
           return { user: "ana", os: role === "member" ? "windows" : "macos", version: "0.1.0" };
         case "get_workspace":
-          return role === "member" ? { role, hubId: devices[0].id, hubName: "MacBook da Central" } : { role };
+          return role === "member" ? { role, hubId: devices[0].id, hubName: "MacBook da Central", ...(state === "joining" ? { joining: { code: "K7Q2-M9XD", originalName: "Notebook-Bruno" } } : {}) } : { role };
         case "list_conflicts":
           return conflicts;
         case "get_activity":

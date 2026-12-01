@@ -1,5 +1,5 @@
 import type { FolderView, Overview, Role } from "../types";
-import { others } from "./team";
+import { behindComputers, namesList, others } from "./team";
 
 export interface Hero {
   title: string;
@@ -47,6 +47,11 @@ export function linkSummary(o: Overview, role: Role = "personal"): string {
       return "Conectados. As pastas estão pausadas.";
     case "upToDate":
       if (moving) return "Conectados. Trocando arquivos agora.";
+      {
+        const behind = behindComputers(o);
+        if (behind.some((b) => !b.offline)) return "Conectados. Em dia aqui; enviando as últimas mudanças.";
+        if (behind.length > 0) return `Conectados. Em dia aqui; ${namesList(behind.map((b) => b.name))} ${behind.length === 1 ? "recebe" : "recebem"} quando ficar online.`;
+      }
       return paused > 0 ? `Conectados. As pastas ativas estão em dia (${paused} pausada${paused > 1 ? "s" : ""}).` : "Conectados e com as pastas em dia.";
   }
 }
@@ -55,6 +60,7 @@ export function linkSummary(o: Overview, role: Role = "personal"): string {
 export function hero(o: Overview, conflicts: number, role: Role = "personal"): Hero {
   const other = others(o.devices.length, role);
   if (o.devices.length === 0) {
+    if (role === "member") return { title: "Entre no escritório com o convite.", sub: "Cole o convite que a central enviou. Este computador passa a falar só com ela." };
     return {
       title: "Vamos conectar seus computadores.",
       sub: "Siga os passos abaixo. Leva um minuto e você só faz uma vez.",
@@ -83,6 +89,12 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
     };
   }
   if (!o.devices.some((d) => d.connected || d.lastSeen)) {
+    if (role === "member") {
+      return {
+        title: "Esperando a central aprovar este computador.",
+        sub: "O pedido já foi enviado. Se demorar, avise quem cuida da central do escritório.",
+      };
+    }
     return {
       title: o.devices.length > 1 ? "Falta aprovar nos outros computadores." : "Falta aprovar no outro computador.",
       sub: "Abra o TwinFolders lá e aprove o pedido em Pendências. Esta tela muda sozinha quando eles se conectarem.",
@@ -104,7 +116,24 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
       return { title: "Conectados. Há pastas aguardando atualização.", sub: `Algumas pastas continuam quando ${other} ficar online.` };
     case "paused":
       return { title: "Suas pastas estão pausadas.", sub: "Nada muda até você retomar. Você pode retomar quando quiser." };
-    default:
+    default: {
+      // Current here; only claim "everywhere" when every computer confirmed it.
+      const behind = behindComputers(o);
+      const sending = behind.filter((b) => !b.offline);
+      if (sending.length > 0) {
+        return {
+          title: role === "hub" ? "Atualizando os computadores do time." : `Enviando as mudanças para ${namesList(sending.map((b) => b.name))}.`,
+          sub: "As pastas já estão em dia neste computador; os outros recebem em seguida.",
+        };
+      }
+      if (behind.length > 0) {
+        const one = behind.length === 1;
+        return {
+          title: role === "hub" ? "Em dia aqui. Parte do time está offline." : "Em dia neste computador.",
+          sub: `${namesList(behind.map((b) => b.name))} ${one ? "recebe" : "recebem"} as mudanças quando ${one ? "ficar" : "ficarem"} online.`,
+        };
+      }
+    }
       return role === "hub"
         ? { title: "O escritório está em dia.", sub: "As pastas estão atualizadas nos computadores conectados." }
         : { title: "Tudo em dia.", sub: "Suas pastas estão iguais nos computadores conectados." };
