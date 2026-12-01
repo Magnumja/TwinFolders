@@ -456,9 +456,20 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
   const n = totalConflicts(conflicts);
   const h = hero(overview, n, role);
   const team = role === "hub" || overview.devices.length > 1;
+  const pend = overview.pendingDevices.length + overview.pendingFolders.length;
+  // When something waits on the person, resolving it is the one primary action;
+  // adding a folder stays in Pastas and on the N shortcut.
+  const action =
+    pend > 0 ? (
+      <PressButton className="btn btn-primary" onClick={() => actions.go("pending")}>
+        <IconInbox /> Revisar {pend === 1 ? "pedido" : "pedidos"}
+      </PressButton>
+    ) : overview.devices.some((d) => d.connected || d.lastSeen) ? (
+      <AddButton onClick={actions.add} />
+    ) : undefined;
   return (
     <div className="view">
-      <Hero title={h.title} sub={h.sub} action={overview.devices.some((d) => d.connected || d.lastSeen) ? <AddButton onClick={actions.add} /> : undefined} />
+      <Hero title={h.title} sub={h.sub} action={action} />
       <ConnectGuide overview={overview} onChanged={actions.refresh} onAddFolder={actions.add} go={actions.go} />
       {overview.devices.length > 0 && (team ? <TeamStrip devices={overview.devices} onManage={() => actions.go("computers")} /> : <LinkCard overview={overview} profile={profile} />)}
       {overview.folders.length > 0 && <div className="split">

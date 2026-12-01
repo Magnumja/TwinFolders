@@ -70,6 +70,18 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
       sub: "Foram alterados em mais de um computador. As duas versões foram guardadas: escolha qual manter.",
     };
   }
+  // A decision waiting on the person outranks every routine status.
+  const pend = o.pendingDevices.length + o.pendingFolders.length;
+  if (pend > 0) {
+    const parts: string[] = [];
+    if (o.pendingDevices.length) parts.push(o.pendingDevices.length === 1 ? "um computador pediu para entrar" : `${o.pendingDevices.length} computadores pediram para entrar`);
+    if (o.pendingFolders.length) parts.push(o.pendingFolders.length === 1 ? "uma pasta foi oferecida" : `${o.pendingFolders.length} pastas foram oferecidas`);
+    const what = parts.join(" e ");
+    return {
+      title: pend === 1 ? "Um pedido espera a sua decisão." : `${pend <= 5 ? NUM[pend] : pend} pedidos esperam a sua decisão.`,
+      sub: `${what.charAt(0).toUpperCase()}${what.slice(1)}. Nada é aceito sem a sua escolha.`,
+    };
+  }
   if (!o.devices.some((d) => d.connected || d.lastSeen)) {
     return {
       title: o.devices.length > 1 ? "Falta aprovar nos outros computadores." : "Falta aprovar no outro computador.",

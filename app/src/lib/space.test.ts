@@ -48,6 +48,18 @@ describe("connection is not synchronization", () => {
     expect(linkSummary(ov({ devices: [dev({ outRate: 500 })], folders: [folder({})] }))).toBe("Conectados. Trocando arquivos agora.");
   });
 
+  it("puts a pending decision ahead of a routine 'em dia'", () => {
+    const pend = ov({
+      devices: [on],
+      folders: [folder({})],
+      pendingDevices: [{ deviceId: "NEW", name: "Notebook", address: "", time: "" }],
+      pendingFolders: [{ folderId: "x", offeredBy: "WIN1234-X", label: "Modelos", time: "" }],
+    });
+    expect(hero(pend, 0)).toEqual({ title: "Dois pedidos esperam a sua decisão.", sub: "Um computador pediu para entrar e uma pasta foi oferecida. Nada é aceito sem a sua escolha." });
+    // conflicts still come first
+    expect(hero(pend, 1).title).toBe("Um arquivo precisa de você.");
+  });
+
   it("treats an offline computer as a calm wait, and ranks folder states", () => {
     expect(linkSummary(ov({ devices: [dev({ connected: false, lastSeen: "2026-11-16T10:00:00Z" })] }))).toBe("Esperando o outro computador ficar online para continuar.");
     expect(linkSummary(ov({ devices: [dev({ connected: false })] }))).toBe("Esperando o outro computador aprovar o pedido.");

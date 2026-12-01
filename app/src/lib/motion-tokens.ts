@@ -10,14 +10,16 @@ export const motionTokens = {
     linear: [0, 0, 1, 1] as const,
   },
   distance: { xs: 4, sm: 8, md: 16, lg: 24, xl: 48 },
-  scale: { subtle: 0.98, press: 0.95, pop: 1.04 },
+  // A utility should feel steady: small press, barely-there lift.
+  scale: { subtle: 0.98, press: 0.97, pop: 1.02 },
   stagger: { list: 0.06, delay: 0.05 },
 } as const;
 
 export const springs = {
   snappy: { type: "spring", stiffness: 300, damping: 30 },
-  gentle: { type: "spring", stiffness: 120, damping: 14 },
-  bouncy: { type: "spring", stiffness: 400, damping: 10 },
+  // Damped to settle without overshoot: calm, not elastic.
+  gentle: { type: "spring", stiffness: 170, damping: 26 },
+  bouncy: { type: "spring", stiffness: 320, damping: 26 },
   instant: { type: "spring", stiffness: 600, damping: 35 },
   release: { type: "spring", stiffness: 200, damping: 20, restDelta: 0.001 },
   /** Progress bars: settles without overshoot (an overshooting % lies). */
