@@ -38,6 +38,16 @@ describe("ActivityView", () => {
     expect(ui.getByText("orcamento.xlsx")).toBeTruthy();
   });
 
+  it("keeps the search when the screen is left and opened again", async () => {
+    invoke.mockImplementation(async (cmd: string) => (cmd === "get_activity" ? [] : []));
+    const first = render(<ActivityView overview={overview} />);
+    fireEvent.change(await first.findByLabelText("Buscar arquivo"), { target: { value: "contrato" } });
+    first.unmount();
+    const again = render(<ActivityView overview={overview} />);
+    expect(((await again.findByLabelText("Buscar arquivo")) as HTMLInputElement).value).toBe("contrato");
+    fireEvent.change(again.getByLabelText("Buscar arquivo"), { target: { value: "" } }); // leave it clean for the next test
+  });
+
   it("shows the action log on its tab", async () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "get_audit" ? [{ at: 1795393000, action: "Computador aprovado", detail: "note-ana (NOTE1AA)" }] : []));
     const ui = render(<ActivityView overview={overview} />);

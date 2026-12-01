@@ -12,6 +12,11 @@ import { Empty, IconPulse, Tabs } from "./ui";
 
 const LIMIT = 2000;
 
+// Kept for the session: switching tabs or screens and coming back keeps the
+// question being asked (filters, search, tab).
+let savedFilter: ActivityFilter = { who: "all", folder: "all", period: "week", query: "" };
+let savedTab: "files" | "log" = "files";
+
 function time(iso: string) {
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
@@ -19,7 +24,10 @@ function time(iso: string) {
 /** Changes in the synced folders, here and on the other computers. */
 function FileActivity({ overview }: { overview: Overview }) {
   const [list, setList] = useState<ActivityEntry[] | null>(null);
-  const [f, setF] = useState<ActivityFilter>({ who: "all", folder: "all", period: "week", query: "" });
+  const [f, setF] = useState<ActivityFilter>(() => savedFilter);
+  useEffect(() => {
+    savedFilter = f;
+  }, [f]);
   const m = useSafeMotion(motionTokens.distance.xs);
   const load = useCallback(async () => {
     try {
@@ -173,7 +181,10 @@ function ActionLog() {
 }
 
 export function ActivityView({ overview }: { overview: Overview }) {
-  const [tab, setTab] = useState<"files" | "log">("files");
+  const [tab, setTab] = useState<"files" | "log">(() => savedTab);
+  useEffect(() => {
+    savedTab = tab;
+  }, [tab]);
   const m = useSafeMotion(motionTokens.distance.xs);
   return (
     <div className="view">

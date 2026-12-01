@@ -617,6 +617,22 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
   .nav-item { justify-content: center; padding: 10px; }
   /* icon-only rail: the label stays for screen readers */
   .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* the rail shows where each icon goes on hover AND keyboard focus */
+  .sidebar { overflow: visible; }
+  .nav-item:hover .nav-label, .nav-item:focus-visible .nav-label {
+    clip: auto; width: auto; height: auto; overflow: visible; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
+    padding: 4px 9px; border-radius: var(--r-sm); background: var(--text); color: var(--bg); font-size: 12.5px; font-weight: 500;
+    z-index: 30; pointer-events: none; box-shadow: var(--shadow-float);
+  }
+  /* an office computer keeps its privacy note: the shield opens it on hover or focus */
+  .privacy.privacy-member { display: flex; align-items: center; justify-content: center; padding: 8px; border-top: none; position: relative; cursor: help; border-radius: var(--r-sm); }
+  .privacy-member svg { margin: 0; }
+  .privacy-member > strong, .privacy-member > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .privacy-member:hover > span, .privacy-member:focus-visible > span {
+    clip: auto; width: 250px; height: auto; overflow: visible; white-space: normal; left: calc(100% + 10px); bottom: 0;
+    padding: 10px 12px; border-radius: var(--r-md); background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    box-shadow: var(--shadow-float); z-index: 30; font-size: 12.5px; line-height: 1.45;
+  }
   .nav-count { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 15px; font-size: 9.5px; padding: 0 4px; }
   .link-grid { grid-template-columns: 1fr; gap: 18px; padding: 20px; }
   .machine-there, .machines .machine, .machine-ghost { flex-direction: row; text-align: left; }

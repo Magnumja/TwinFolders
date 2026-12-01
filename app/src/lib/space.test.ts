@@ -77,6 +77,10 @@ describe("connection is not synchronization", () => {
   it("member: speaks about the central, not about pairing", () => {
     expect(hero(ov({}), 0, "member").title).toBe("Entre no escritório com o convite.");
     expect(hero(ov({ devices: [dev({ connected: false })] }), 0, "member").title).toBe("Esperando a central aprovar este computador.");
+    // a computer's join request is not a decision a team computer can take
+    const req = ov({ devices: [dev({})], folders: [folder({})], pendingDevices: [{ deviceId: "NEW", name: "x", address: "", time: "" }] });
+    expect(hero(req, 0, "member").title).toBe("Tudo em dia.");
+    expect(hero(req, 0, "hub").title).toBe("Um pedido espera a sua decisão.");
   });
 
   it("treats an offline computer as a calm wait, and ranks folder states", () => {

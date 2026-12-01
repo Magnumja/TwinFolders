@@ -53,6 +53,8 @@ import {
 
 export type LinkState = "flow" | "on" | "off" | "none";
 
+const FILE_MANAGER = typeof navigator !== "undefined" && navigator.userAgent.includes("Windows") ? "Explorer" : "Finder";
+
 /** Aggregate state of the connection between this computer and its peers. */
 export function linkState(devices: DeviceView[]): LinkState {
   if (devices.length === 0) return "none";
@@ -131,7 +133,7 @@ function Beam({ overview }: { overview: Overview }) {
   const state = linkState(overview.devices);
   const live = state === "flow" || state === "on";
   return (
-    <div className={`beam beam-${state}`} aria-hidden="true">
+    <div className={`beam beam-${state}`} role="group" aria-label="Tráfego entre os computadores">
       <Lane dir="up" rate={t.up} live={live} label={t.up >= 1 ? `Enviando ${formatRate(t.up)}` : live ? "Nada saindo" : ""} />
       <Lane dir="down" rate={t.down} live={live} label={t.down >= 1 ? `Recebendo ${formatRate(t.down)}` : live ? "Nada chegando" : ""} />
     </div>
@@ -252,7 +254,7 @@ function RowMenu({ f, actions }: { f: FolderView; actions: Actions }) {
     { label: f.health.kind === "paused" ? "Retomar sincronização" : "Pausar sincronização", onSelect: act.togglePause },
     { label: "Parar de sincronizar", onSelect: act.remove, danger: true },
   );
-  return <ActionMenu label={`Mais ações para ${f.label}`} items={items} />;
+  return <ActionMenu label={`Mais ações para a pasta ${f.label}`} items={items} />;
 }
 
 function StatusCell({ f, onResume }: { f: FolderView; onResume: () => void }) {
@@ -269,7 +271,7 @@ function StatusCell({ f, onResume }: { f: FolderView; onResume: () => void }) {
     return (
       <span className="status status-muted">
         <span className="status-line">Pausada</span>
-        <button className="inline-link" onClick={onResume}>Retomar</button>
+        <button className="inline-link" onClick={onResume} aria-label={`Retomar a pasta ${f.label}`}>Retomar</button>
       </span>
     );
   }
@@ -309,7 +311,7 @@ function FolderRow({ f, actions, compact, devices }: { f: FolderView; actions: A
           <IconFolder />
         </span>
         <span className="grow">
-          <button className="name-btn ellipsis" onClick={act.reveal} title={`Abrir ${f.path}`}>{f.label}</button>
+          <button className="name-btn ellipsis" onClick={act.reveal} aria-label={`Abrir a pasta ${f.label} no ${FILE_MANAGER}`} title={`Abrir no ${FILE_MANAGER}: ${f.path}`}>{f.label}</button>
           <span className="sub ellipsis" title={f.path}>{devices && devices.length > 1 ? sharedWith(f, devices) : f.path}</span>
           {h.detail && <span className="error small block">{h.detail}</span>}
         </span>
@@ -471,13 +473,37 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
   const h = hero(overview, n, role);
   const team = role === "hub" || overview.devices.length > 1;
   const { ws } = useWorkspace();
-  const pend = overview.pendingDevices.length + overview.pendingFolders.length;
+  const pend = (role === "member" ? 0 : overview.pendingDevices.length) + overview.pendingFolders.length;
+  const errors = overview.folders.filter((f) => f.health.kind === "error").length;
+  // Take the person to the conflicts themselves, not only to the screen.
+  const reviewConflicts = () => {
+    actions.go("pending");
+    // The screen swap is animated: wait until the conflicts exist, then land on them.
+    const t0 = performance.now();
+    const land = () => {
+      const el = document.getElementById("conflitos");
+      if (el) {
+        el.scrollIntoView({ block: "start" });
+        el.focus({ preventScroll: true });
+      } else if (performance.now() - t0 < 2000) requestAnimationFrame(land);
+    };
+    requestAnimationFrame(land);
+  };
+  // The headline and the highlighted action tell the same story: error > conflict > request.
   // When something waits on the person, resolving it is the one primary action;
   // adding a folder stays in Pastas and on the N shortcut.
   const action =
     role === "member" && overview.devices.length === 0 ? (
       <PressButton className="btn btn-primary" onClick={() => actions.go("computers")}>
         Colar convite
+      </PressButton>
+    ) : errors > 0 ? (
+      <PressButton className="btn btn-primary" onClick={() => actions.go("folders")}>
+        <IconAlert /> Ver {errors === 1 ? "pasta com erro" : "pastas com erro"}
+      </PressButton>
+    ) : n > 0 ? (
+      <PressButton className="btn btn-primary" onClick={reviewConflicts}>
+        <IconAlert /> Revisar {n === 1 ? "conflito" : "conflitos"}
       </PressButton>
     ) : pend > 0 ? (
       <PressButton className="btn btn-primary" onClick={() => actions.go("pending")}>

@@ -5,6 +5,12 @@ import { AnimatePresence, motion } from "motion/react";
 import type { ConflictEntry, FolderConflicts, Overview, Resolution, ResolveOutcome } from "../types";
 import { authorOf, baseName, totalConflicts, versionTag } from "../lib/conflicts";
 import { formatBytes } from "../lib/format";
+
+/** "1 de dezembro, 01:10"; the raw value only if the date cannot be read. */
+function when(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("pt-BR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+}
 import { motionTokens, springs } from "../lib/motion-tokens";
 import { staggerContainer, useSafeMotion } from "../hooks/useSafeMotion";
 import { useToast } from "./Toasts";
@@ -73,7 +79,7 @@ function ConflictCard({
         <div className="version">
           <span className="field-label">Cópia em conflito</span>
           <span>{formatBytes(c.conflictSize)} · de {author}</span>
-          <span className="muted small">alterada em {c.when}</span>
+          <span className="muted small">alterada em <time dateTime={c.when}>{when(c.when)}</time></span>
         </div>
       </div>
       <div className="conflict-actions" role="group" aria-label={`Resolver ${baseName(c.originalPath)}`}>
@@ -101,6 +107,12 @@ export function Conflicts({ all, overview, onChange }: { all: FolderConflicts[];
   const truncated = all.filter((f) => f.truncated).map((f) => f.label);
   return (
     <>
+      {/* landing point for "Revisar conflito" on the overview */}
+      {total > 0 && (
+        <h2 id="conflitos" tabIndex={-1} className="sr-only">
+          Conflitos para resolver
+        </h2>
+      )}
       {truncated.length > 0 && (
         <p className="notice notice-wait small">
           Pastas grandes demais para procurar conflitos por inteiro: {truncated.join(", ")}. Conflitos nelas podem não aparecer aqui.
@@ -122,7 +134,7 @@ export function Conflicts({ all, overview, onChange }: { all: FolderConflicts[];
               Conflitos <span className="count count-wait">{total}</span>
             </h2>
             <p className="muted small intro">
-              O mesmo arquivo mudou nos dois computadores antes de sincronizar. Nada foi perdido: escolha o que fazer com cada um.
+              O mesmo arquivo mudou em dois computadores antes de sincronizar. As duas versões foram guardadas: escolha o que fazer com cada uma.
               A versão descartada fica no histórico de versões da pasta.
             </p>
             <motion.div className="list" variants={staggerContainer} initial="hidden" animate="visible">

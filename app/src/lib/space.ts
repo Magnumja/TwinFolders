@@ -77,10 +77,11 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
     };
   }
   // A decision waiting on the person outranks every routine status.
-  const pend = o.pendingDevices.length + o.pendingFolders.length;
+  const devReq = role === "member" ? 0 : o.pendingDevices.length; // only the central approves computers
+  const pend = devReq + o.pendingFolders.length;
   if (pend > 0) {
     const parts: string[] = [];
-    if (o.pendingDevices.length) parts.push(o.pendingDevices.length === 1 ? "um computador pediu para entrar" : `${o.pendingDevices.length} computadores pediram para entrar`);
+    if (devReq) parts.push(o.pendingDevices.length === 1 ? "um computador pediu para entrar" : `${o.pendingDevices.length} computadores pediram para entrar`);
     if (o.pendingFolders.length) parts.push(o.pendingFolders.length === 1 ? "uma pasta foi oferecida" : `${o.pendingFolders.length} pastas foram oferecidas`);
     const what = parts.join(" e ");
     return {

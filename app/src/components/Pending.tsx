@@ -68,12 +68,15 @@ export function Pending({ overview, onChange }: { overview: Overview; onChange: 
     <AnimatePresence initial={false}>
       {!empty && (
     <motion.section key="pending" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={m.fade}>
-      <h2>Pedidos <span className="count count-wait">{pendingDevices.length + pendingFolders.length}</span></h2>
+      <h2>Pedidos <span className="count count-wait">{(role === "member" ? 0 : pendingDevices.length) + pendingFolders.length}</span></h2>
       <div className="list">
         <AnimatePresence mode="popLayout" initial={false}>
         {pendingDevices.map((d) => {
           const tag = parseInviteTag(d.name);
           const invited = !!invites.matches[d.deviceId];
+          // What approving hands over: the folders chosen when the invite was made.
+          const inv = invites.open.find((o) => o.code === invites.matches[d.deviceId]);
+          const gets = inv?.folders.map((id) => overview.folders.find((f) => f.id === id)?.label ?? id) ?? [];
           return (
           <motion.article key={d.deviceId} className="card row pending" {...item}>
             <div className="grow">
@@ -82,13 +85,17 @@ export function Pending({ overview, onChange }: { overview: Overview; onChange: 
               {!invited && tag.code && <span className="badge badge-warn">Convite vencido ou já usado</span>}
               {!invited && !tag.code && role === "hub" && <span className="badge badge-warn">Sem convite</span>}
               {d.address && <span className="sub"> {({ Tailscale: "pelo Tailscale", "Rede local": "pela rede local", Internet: "pela internet" } as Record<string, string>)[connectionKind(d.address)] ?? ""}</span>}
-              <IdBlocks id={d.deviceId} />
-              <p className="sub">
+              {role !== "member" && <IdBlocks id={d.deviceId} />}
+              {role !== "member" && <p className="sub">
                 {invited ? "Veio com um convite que você gerou. " : role === "hub" ? "Não veio de um convite: aprove só se você reconhece este computador. " : "Aprove só se for o seu outro computador. "}Para conferir, abra o TwinFolders nele, vá em Computadores e veja se o ID começa com{" "}
                 <b>{d.deviceId.split("-")[0]}</b>.
-              </p>
+              </p>}
+              {gets.length > 0 && <p className="sub">Ao aprovar, ele recebe: {gets.join(", ")}.</p>}
+              {role === "member" && <p className="sub">Num escritório, só a central aprova computadores. Nada para você fazer aqui.</p>}
             </div>
-            <motion.button className="btn btn-primary" disabled={busy === d.deviceId} onClick={() => approve(d.deviceId, d.name)} whileTap={m.press}>Aprovar</motion.button>
+            {role !== "member" && (
+              <motion.button className="btn btn-primary" disabled={busy === d.deviceId} onClick={() => approve(d.deviceId, d.name)} whileTap={m.press}>Aprovar</motion.button>
+            )}
           </motion.article>
           );
         })}

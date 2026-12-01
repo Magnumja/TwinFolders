@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { Overview } from "../types";
 
 const invoke = vi.fn();
@@ -31,6 +31,26 @@ describe("ActionMenu", () => {
     fireEvent.click(trigger);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("moves focus into the menu, cycles with arrows, and Esc returns focus to its trigger", async () => {
+    const ui = render(
+      <ActionMenu
+        label="Mais ações para a pasta Projetos"
+        items={[{ label: "Abrir no Finder", onSelect: () => {} }, "separator", { label: "Parar de sincronizar", onSelect: () => {}, danger: true }]}
+      />,
+    );
+    const trigger = ui.getByRole("button", { name: "Mais ações para a pasta Projetos" });
+    fireEvent.click(trigger);
+    const [first, last] = ui.getAllByRole("menuitem");
+    await waitFor(() => expect(document.activeElement).toBe(first));
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(last);
+    fireEvent.keyDown(last, { key: "ArrowDown" }); // wraps
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(ui.queryByRole("menu")).toBeNull());
+    expect(document.activeElement).toBe(trigger);
   });
 });
 

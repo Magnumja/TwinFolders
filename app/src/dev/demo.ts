@@ -115,7 +115,9 @@ export function installDemo(search: string) {
             { id: "tailscale", ok: false, title: "Rede privada (Tailscale)", detail: "Desligado: fora da mesma rede, os computadores não se encontram." },
           ];
         case "list_invites":
-          return { open: [], matches: {} };
+          return state === "pending" && role === "hub"
+            ? { open: [{ code: "K7Q2-M9XD", expires: Math.floor(now / 1000) + 86_400, folders: ["f0", "f1"] }], matches: { [id("NOTEDIE")]: "K7Q2-M9XD" } }
+            : { open: [], matches: {} };
         case "get_remote_access":
           return { problem: null, machines: devices.map((d) => ({ deviceId: d.id, name: d.name, host: d.name.toLowerCase(), online: d.connected, os: "windows", user: "" })) };
         case "get_setup":

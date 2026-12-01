@@ -226,6 +226,14 @@ export function ConnectGuide({ overview, onChanged, onAddFolder, go }: { overvie
 
 const FAQ: { q: string; a: ReactNode }[] = [
   {
+    q: "Meu outro computador não aparece",
+    a: "Confira se o TwinFolders está aberto nele e se os dois estão na mesma rede (ou no Tailscale, quando longe). Na primeira vez, o pedido ainda precisa ser aprovado em Pendências no outro computador — ou pela central, num escritório. Esta tela muda sozinha quando ele se conectar.",
+  },
+  {
+    q: "Uma pasta parou de atualizar",
+    a: "Veja a situação dela em Pastas. “Aguardando outro computador” só quer dizer que ele está desligado ou sem rede: as mudanças seguem sozinhas quando ele voltar. “Pausada” volta com Retomar, na própria linha. Se aparecer um erro, a mensagem embaixo do nome diz o que corrigir, como a permissão para gravar na pasta.",
+  },
+  {
     q: "Os dois computadores precisam estar ligados?",
     a: "Sim. Os arquivos vão direto de um para o outro, sem nuvem no meio. Se um estiver desligado, as mudanças esperam e seguem sozinhas quando ele voltar.",
   },

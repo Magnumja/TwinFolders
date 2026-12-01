@@ -53,7 +53,13 @@ function NavItem({
         {active && <motion.span layoutId="nav-active" className="nav-active" transition={springs.snappy} />}
         <span className="nav-icon">{icon}</span>
         <span className="nav-label">{VIEW_TITLE[view]}</span>
-        {count !== undefined && count > 0 && <span className={alert ? "nav-count alert" : "nav-count"}>{count}</span>}
+        {count !== undefined && count > 0 && (
+          <>
+            {/* the item keeps its own name; the number is extra, and says if it asks for a decision */}
+            <span className={alert ? "nav-count alert" : "nav-count"} aria-hidden="true">{count}</span>
+            <span className="sr-only">{alert ? `, ${count} para decidir` : `, ${count}`}</span>
+          </>
+        )}
       </button>
     </li>
   );
@@ -78,7 +84,8 @@ export function Sidebar({
   const { ws } = useWorkspace();
   const link = overview ? linkState(overview.devices) : "none";
   const linkText = { flow: "Trocando arquivos", on: "Conectados", off: "Sem conexão agora", none: "Ainda não pareado" }[link];
-  const pending = overview ? overview.pendingDevices.length + overview.pendingFolders.length + conflicts : 0;
+  // The attention count holds only decisions this computer may take: a team computer cannot approve computers.
+  const pending = overview ? (role === "member" ? 0 : overview.pendingDevices.length) + overview.pendingFolders.length + conflicts : 0;
   const user = profile?.user ?? "";
   return (
     <aside className="sidebar">
@@ -104,7 +111,7 @@ export function Sidebar({
 
       <div className="side-foot">
         {role === "member" ? (
-          <div className="privacy privacy-member">
+          <div className="privacy privacy-member" role="note" tabIndex={0}>
             <IconShield size={20} />
             <strong>Computador do escritório</strong>
             <span>A central{ws.hubName ? ` (${ws.hubName})` : ""} vê a atividade das pastas sincronizadas — quem muda o quê, e quando. O resto deste computador nunca é visto.</span>
@@ -119,7 +126,7 @@ export function Sidebar({
         <ul className="nav">
           <NavItem view="help" current={view} icon={<IconHelp />} onSelect={onSelect} />
         </ul>
-        <button className="nav-item" onClick={onPreferences}>
+        <button className="nav-item" onClick={onPreferences} title="Preferências">
           <span className="nav-icon"><IconGear /></span>
           <span className="nav-label">Preferências</span>
         </button>
@@ -155,7 +162,7 @@ export function Topbar({ view, onRefresh }: { view: View; onRefresh: () => Promi
         <SwapText swapKey={view}>{VIEW_TITLE[view]}</SwapText>
       </nav>
       <span className="spacer" />
-      <button className="icon-btn round" onClick={refresh} aria-label="Atualizar agora" title="Atualizar agora">
+      <button className="icon-btn round" onClick={refresh} aria-label="Verificar agora" aria-keyshortcuts="R" title="Verificar agora (R). O painel já se atualiza sozinho.">
         <motion.span
           style={{ display: "grid" }}
           animate={spinning && !m.reduce ? { rotate: 360 } : { rotate: 0 }}
