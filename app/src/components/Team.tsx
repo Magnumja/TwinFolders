@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import type { DeviceView, FolderView, Overview, Role } from "../types";
 import { relativeTime, shortId } from "../lib/format";
 import { connectionKind } from "../lib/space";
+import { ComputerDetail } from "./ComputerDetail";
 import { ROLE_LABEL, deviceName, foldersByDevice, teamLine, validSelection } from "../lib/team";
 import { staggerContainer, useSafeMotion } from "../hooks/useSafeMotion";
 import { springs } from "../lib/motion-tokens";
@@ -101,6 +102,7 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
   const role = useRole();
   const toast = useToast();
   const m = useSafeMotion(8);
+  const [detail, setDetail] = useState<DeviceView | null>(null);
   const byDevice = foldersByDevice(overview);
   const remove = async (d: DeviceView) => {
     const name = deviceName(d, d.id);
@@ -140,6 +142,7 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
             const s = deviceState(d);
             const folders = byDevice.get(d.id) ?? [];
             const items: MenuItem[] = [
+              { label: "Documentos e atividade", onSelect: () => setDetail(d) },
               { label: "Ver a tela", onSelect: () => screen(d) },
               { label: "Abrir terminal", onSelect: () => terminal(d) },
             ];
@@ -160,15 +163,18 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
                   </span>
                   <ActionMenu label={`Ações para ${deviceName(d, d.id)}`} items={items} />
                 </div>
-                <p className="sub device-folders">
+                <button type="button" className="sub device-folders" onClick={() => setDetail(d)} title="Ver documentos e atividade">
                   {folders.length === 0 ? "Nenhuma pasta compartilhada" : folders.length === 1 ? `Pasta: ${folders[0].label}` : `${folders.length} pastas: ${folders.slice(0, 3).map((f) => f.label).join(", ")}${folders.length > 3 ? "…" : ""}`}
-                </p>
+                </button>
                 <span className="sub small">ID {shortId(d.id)}</span>
               </motion.article>
             );
           })}
         </AnimatePresence>
       </motion.div>
+      <AnimatePresence>
+        {detail && <ComputerDetail overview={overview} device={detail} conn={deviceState(detail)} onClose={() => setDetail(null)} />}
+      </AnimatePresence>
     </section>
   );
 }
