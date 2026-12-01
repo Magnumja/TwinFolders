@@ -201,6 +201,9 @@ export function JoinInvite({ onJoined }: { onJoined: () => void }) {
           <p>
             ID da central começa com <b>{preview.hubId.split("-")[0]}</b> ({expiresIn(preview.expires)}). Este computador passa a ser do time e só se conecta a essa central.
           </p>
+          <p>
+            Ao entrar, a central vê a atividade (quem muda o quê, e quando) das pastas que forem compartilhadas aqui. O resto deste computador nunca é visto.
+          </p>
         </div>
       )}
       {error && <p className="error">{error}</p>}

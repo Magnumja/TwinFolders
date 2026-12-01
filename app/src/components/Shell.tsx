@@ -10,7 +10,8 @@ import { linkState } from "./Views";
 import { Modal } from "./Modal";
 import { IconFolder, IconGear, IconGrid, IconHelp, IconInbox, IconMonitor, IconPulse, IconRefresh, IconShield, SwapText } from "./ui";
 import type { Role } from "../types";
-import { RolePicker } from "./Team";
+import { RolePicker, useRole } from "./Team";
+import { useWorkspace } from "./Invite";
 import { SecurityChecklist } from "./Activity";
 
 export const VIEW_KEYS: View[] = ["overview", "folders", "computers", "activity", "pending", "help"];
@@ -73,6 +74,8 @@ export function Sidebar({
   onSelect: (v: View) => void;
   onPreferences: () => void;
 }) {
+  const role = useRole();
+  const { ws } = useWorkspace();
   const link = overview ? linkState(overview.devices) : "none";
   const linkText = { flow: "Trocando arquivos", on: "Conectados", off: "Sem conexão agora", none: "Ainda não pareado" }[link];
   const pending = overview ? overview.pendingDevices.length + overview.pendingFolders.length + conflicts : 0;
@@ -100,11 +103,19 @@ export function Sidebar({
       </nav>
 
       <div className="side-foot">
-        <div className="privacy">
-          <IconShield size={20} />
-          <strong>Só entre seus computadores.</strong>
-          <span>Seus arquivos viajam direto. Sem nuvem de terceiros.</span>
-        </div>
+        {role === "member" ? (
+          <div className="privacy privacy-member">
+            <IconShield size={20} />
+            <strong>Computador do escritório</strong>
+            <span>A central{ws.hubName ? ` (${ws.hubName})` : ""} vê a atividade das pastas sincronizadas — quem muda o quê, e quando. O resto deste computador nunca é visto.</span>
+          </div>
+        ) : (
+          <div className="privacy">
+            <IconShield size={20} />
+            <strong>Só entre seus computadores.</strong>
+            <span>Seus arquivos viajam direto. Sem nuvem de terceiros.</span>
+          </div>
+        )}
         <ul className="nav">
           <NavItem view="help" current={view} icon={<IconHelp />} onSelect={onSelect} />
         </ul>

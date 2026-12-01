@@ -97,6 +97,9 @@ p { margin: 0; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 .privacy { display: flex; flex-direction: column; gap: 4px; padding: 14px 10px; border-top: 1px solid var(--hair); color: var(--muted); font-size: 11.5px; }
 .privacy svg { color: var(--accent); margin-bottom: 4px; }
+.privacy-member { color: var(--text); }
+.privacy-member svg { color: var(--wait); }
+.privacy-member strong { color: var(--text); }
 .privacy strong { color: var(--text); font-size: 12px; }
 .me { display: flex; align-items: center; gap: 10px; padding: 12px 6px 2px; border-top: 1px solid var(--hair); }
 .me strong { font-size: 13px; }
