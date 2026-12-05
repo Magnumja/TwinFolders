@@ -3,7 +3,7 @@
 // import.meta.env.DEV is true AND the URL has ?demo=, so production builds
 // never include it. Names and files are fictional.
 //
-//   ?demo=personal|hub|member  &state=ok|syncing|waiting|paused|offline|error|conflict|pending|empty|joining|first (no computers yet)|first-request (no computers, one request arriving)
+//   ?demo=personal|hub|member  &state=ok|syncing|waiting|paused|offline|error|conflict|pending|empty|joining|first (no computers yet)|first-request (no computers, one request arriving)|unknown (no answer about a folder)|not-accepted (folder not accepted yet)
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { ActivityEntry, FolderConflicts, FolderView, Overview, Role } from "../types";
 
@@ -42,6 +42,8 @@ export function installDemo(search: string) {
 
   const kinds: Record<string, string[]> = {
     ok: ["upToDate", "upToDate", "upToDate"],
+    unknown: ["upToDate", "upToDate", "upToDate"],
+    "not-accepted": ["upToDate", "upToDate", "upToDate"],
     syncing: ["syncing", "upToDate", "scanning"],
     waiting: ["waitingForPeer", "upToDate", "upToDate"],
     paused: ["paused", "paused", "paused"],
@@ -52,6 +54,9 @@ export function installDemo(search: string) {
     first: [],
     "first-request": [],
   };
+  // &state=unknown: one computer gave no answer; &state=not-accepted: one has not accepted the second folder.
+  const unknownPeer = (folder: number, peer: number) => state === "unknown" && folder === 0 && peer === 0;
+  const notAccepted = (folder: number, peer: number) => state === "not-accepted" && folder === 1 && peer === 0;
   const labels = q.has("long") ? ["Clientes com processos em andamento no tribunal regional", "Contratos 2026", "Financeiro"] : ["Clientes", "Contratos 2026", "Financeiro"];
   const health = (k: string): FolderView["health"] =>
     k === "syncing" ? { kind: "syncing", percent: 62.4 } : k === "error" ? { kind: "error", message: "Sem permissão para gravar na pasta Contratos 2026." } : ({ kind: k } as FolderView["health"]);
@@ -62,7 +67,7 @@ export function installDemo(search: string) {
     health: health(k),
     needBytes: k === "syncing" ? 48_000_000 : 0,
     globalBytes: [2.4e9, 8.6e8, 1.2e8][i],
-    peers: devices.slice(0, role === "hub" ? 3 : 1).map((d) => ({ deviceId: d.id, name: d.name, connected: d.connected, completion: k === "syncing" ? 62 : d.connected ? 100 : 80 })),
+    peers: devices.slice(0, role === "hub" ? 3 : 1).map((d, j) => ({ deviceId: d.id, name: d.name, connected: d.connected, completion: unknownPeer(i, j) || notAccepted(i, j) ? null : k === "syncing" ? 62 : d.connected ? 100 : 80, accepted: !notAccepted(i, j) })),
     lastSync: ago(3 + i * 20),
   }));
 

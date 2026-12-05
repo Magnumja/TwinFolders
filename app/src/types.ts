@@ -12,7 +12,10 @@ export interface PeerProgress {
   deviceId: string;
   name: string;
   connected: boolean;
-  completion: number;
+  /** null: Syncthing could not say (unknown, never "received" or "0%"). */
+  completion: number | null;
+  /** false: connected but has not accepted the folder yet. */
+  accepted: boolean;
 }
 
 export interface FolderView {

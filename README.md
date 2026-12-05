@@ -193,7 +193,7 @@ cargo test --workspace      # inclui testes com dois daemons Syncthing reais
 cargo run -p twinfolders-cli -- service status
 ```
 
-Interface sem o backend: `npm --prefix app run dev` e abra `http://localhost:1420/?demo=hub&state=pending` (papéis `personal`, `hub` e `member`; estados `ok`, `syncing`, `waiting`, `paused`, `offline`, `error`, `conflict`, `pending`, `joining` e `first`). Os dados são fictícios e esse modo só existe no desenvolvimento: o build de produção não o inclui. Testes da interface: `npm --prefix app test`.
+Interface sem o backend: `npm --prefix app run dev` e abra `http://localhost:1420/?demo=hub&state=pending` (papéis `personal`, `hub` e `member`; estados `ok`, `syncing`, `waiting`, `paused`, `offline`, `error`, `conflict`, `pending`, `joining`, `first`, `first-request`, `unknown` e `not-accepted`; `&long=1` usa nomes longos). Os dados são fictícios e esse modo só existe no desenvolvimento: o build de produção não o inclui. Testes da interface: `npm --prefix app test`.
 
 Publicar uma versão: [docs/release.md](docs/release.md). Dependências checadas no CI com `cargo deny check` ([deny.toml](deny.toml)) e `npm audit`.
 

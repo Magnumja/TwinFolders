@@ -1,4 +1,4 @@
-import type { DeviceView, FolderView, Overview, Role } from "../types";
+import type { DeviceView, FolderView, Overview, PeerProgress, Role } from "../types";
 import { shortId } from "./format";
 
 export const ROLE_LABEL: Record<Role, { title: string; text: string }> = {
@@ -25,11 +25,23 @@ export function foldersByDevice(o: Overview): Map<string, FolderView[]> {
   return m;
 }
 
-/** A computer that has not confirmed the latest version of a folder. */
+/**
+ * Why a computer has not confirmed the latest version of a folder:
+ * receiving now, offline (a normal wait), has not accepted the folder yet, or
+ * unknown (Syncthing gave no answer: never treated as received).
+ */
+export type BehindWhy = "sending" | "offline" | "notAccepted" | "unknown";
 export interface Behind {
   name: string;
-  /** Offline: it gets the changes when it comes back (a normal wait, not a fault). */
-  offline: boolean;
+  why: BehindWhy;
+}
+
+function behindOf(p: PeerProgress): Behind | null {
+  const name = p.name || shortId(p.deviceId);
+  if (!p.connected) return { name, why: "offline" };
+  if (!p.accepted) return { name, why: "notAccepted" };
+  if (p.completion === null) return { name, why: "unknown" };
+  return p.completion < 100 ? { name, why: "sending" } : null;
 }
 
 /**
@@ -38,7 +50,7 @@ export interface Behind {
  * 100%. Offline ones are "not confirmed", never assumed current.
  */
 export function folderReach(f: FolderView): { total: number; behind: Behind[] } {
-  const behind = f.peers.filter((p) => !p.connected || p.completion < 100).map((p) => ({ name: p.name || shortId(p.deviceId), offline: !p.connected }));
+  const behind = f.peers.map(behindOf).filter((b): b is Behind => b !== null);
   return { total: f.peers.length, behind };
 }
 
@@ -47,7 +59,10 @@ export function behindComputers(o: Overview): Behind[] {
   const m = new Map<string, Behind>();
   for (const f of o.folders) {
     if (f.health.kind === "paused") continue;
-    for (const p of f.peers) if (!p.connected || p.completion < 100) m.set(p.deviceId, { name: p.name || shortId(p.deviceId), offline: !p.connected });
+    for (const p of f.peers) {
+      const b = behindOf(p);
+      if (b) m.set(p.deviceId, b);
+    }
   }
   return [...m.values()];
 }
@@ -59,10 +74,27 @@ export function namesList(names: string[]): string {
 }
 
 /** The reach line under a folder that is up to date here but not everywhere. */
+/** The names in `behind` with one reason. */
+export function namesWhy(behind: Behind[], why: BehindWhy): string[] {
+  return behind.filter((b) => b.why === why).map((b) => b.name);
+}
+
+/**
+ * The reach line under a folder that is up to date here but not everywhere.
+ * Sending says it all; otherwise every reason is named, the step someone can
+ * take (accepting) first, so an unknown answer never hides behind an offline one.
+ */
 export function reachText(behind: Behind[]): string {
-  const sending = behind.filter((b) => !b.offline);
-  if (sending.length > 0) return `Enviando para ${namesList(sending.map((b) => b.name))}`;
-  return behind.length === 1 ? `Sem confirmação de ${behind[0].name} (desligado ou sem rede)` : `Sem confirmação de ${namesList(behind.map((b) => b.name))} (desligados ou sem rede)`;
+  const sending = namesWhy(behind, "sending");
+  if (sending.length > 0) return `Enviando para ${namesList(sending)}`;
+  const parts: string[] = [];
+  const notAccepted = namesWhy(behind, "notAccepted");
+  if (notAccepted.length > 0) parts.push(`${namesList(notAccepted)} ainda não ${notAccepted.length === 1 ? "aceitou" : "aceitaram"} a pasta`);
+  const offline = namesWhy(behind, "offline");
+  if (offline.length > 0) parts.push(`Sem confirmação de ${namesList(offline)} (${offline.length === 1 ? "desligado" : "desligados"} ou sem rede)`);
+  const unknown = namesWhy(behind, "unknown");
+  if (unknown.length > 0) parts.push(`Não sabemos se ${namesList(unknown)} já ${unknown.length === 1 ? "recebeu" : "receberam"}`);
+  return parts.join(" · ");
 }
 
 /** Names of the computers a folder goes to, for the folder row. */

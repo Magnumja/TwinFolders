@@ -41,7 +41,13 @@ pub struct PeerProgress {
     pub device_id: String,
     pub name: String,
     pub connected: bool,
-    pub completion: f64,
+    /// Last completion Syncthing reported for that computer. `None` means
+    /// unknown (API error, or connected but no index exchanged yet): the UI
+    /// must say "unknown", never "received" or "0%".
+    pub completion: Option<f64>,
+    /// False while the computer is connected but has not accepted the folder
+    /// (Syncthing's remoteState "notSharing").
+    pub accepted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -123,7 +129,7 @@ pub fn folder_health(status: &FolderStatus, paused: bool, peers: &[PeerProgress]
     let connected_min = peers
         .iter()
         .filter(|p| p.connected)
-        .map(|p| p.completion)
+        .filter_map(|p| p.completion)
         .fold(100.0_f64, f64::min);
     if local_busy || connected_min < 100.0 {
         return FolderHealth::Syncing {
@@ -134,6 +140,19 @@ pub fn folder_health(status: &FolderStatus, paused: bool, peers: &[PeerProgress]
         return FolderHealth::WaitingForPeer;
     }
     FolderHealth::UpToDate
+}
+
+/// What can honestly be said about a peer from Syncthing's completion reply.
+/// An API error or a connected peer with no index yet ("unknown") is unknown,
+/// not 0% (which would read as "syncing 0%" forever) and not 100%. A peer that
+/// is connected but not sharing the folder has not accepted it yet.
+fn peer_completion(connected: bool, reply: Option<Completion>) -> (Option<f64>, bool) {
+    let Some(r) = reply else { return (None, true) };
+    match r.remote_state.as_deref() {
+        Some("notSharing") if connected => (None, false),
+        Some("unknown") if connected => (None, true),
+        _ => (Some(round1(r.completion)), true),
+    }
 }
 
 fn round1(x: f64) -> f64 {
@@ -279,19 +298,14 @@ pub fn collect(c: &SyncthingClient, prev: Option<&RateSample>) -> Result<(Overvi
                 .get(&fd.device_id)
                 .map(|c| c.connected)
                 .unwrap_or(false);
-            // Unknown completion (API error) is left out rather than shown
-            // as 0%, which would read as "syncing 0%" forever.
-            let Ok(completion) = c
-                .completion(&f.id, Some(&fd.device_id))
-                .map(|x: Completion| x.completion)
-            else {
-                continue;
-            };
+            let (completion, accepted) =
+                peer_completion(connected, c.completion(&f.id, Some(&fd.device_id)).ok());
             peers.push(PeerProgress {
                 device_id: fd.device_id.clone(),
                 name: names.get(fd.device_id.as_str()).unwrap_or(&"").to_string(),
                 connected,
-                completion: round1(completion),
+                completion,
+                accepted,
             });
         }
         let health = folder_health(&status, f.paused, &peers);
@@ -354,7 +368,8 @@ mod tests {
             device_id: "P".into(),
             name: "win".into(),
             connected,
-            completion,
+            completion: Some(completion),
+            accepted: true,
         }
     }
 
@@ -471,5 +486,54 @@ mod tests {
             Some("2026-11-16T10:00:00Z".to_string())
         );
         assert_eq!(newest(None, None), None);
+    }
+
+    fn reply(completion: f64, state: Option<&str>) -> Completion {
+        Completion {
+            completion,
+            global_bytes: 0,
+            need_bytes: 0,
+            need_items: 0,
+            need_deletes: 0,
+            remote_state: state.map(String::from),
+        }
+    }
+
+    #[test]
+    fn unknown_completion_is_never_shown_as_a_number() {
+        assert_eq!(peer_completion(true, None), (None, true));
+        assert_eq!(
+            peer_completion(true, Some(reply(0.0, Some("unknown")))),
+            (None, true)
+        );
+        assert_eq!(
+            peer_completion(true, Some(reply(0.0, Some("notSharing")))),
+            (None, false)
+        );
+        assert_eq!(
+            peer_completion(true, Some(reply(99.94, Some("valid")))),
+            (Some(99.9), true)
+        );
+        // offline: Syncthing still knows the last index it got from that computer
+        assert_eq!(
+            peer_completion(false, Some(reply(80.0, Some("unknown")))),
+            (Some(80.0), true)
+        );
+    }
+
+    #[test]
+    fn unknown_peer_does_not_hold_the_folder_at_syncing() {
+        let unknown = PeerProgress {
+            completion: None,
+            ..peer(true, 0.0)
+        };
+        assert_eq!(
+            folder_health(
+                &st("idle", 0, 100, 100),
+                false,
+                &[peer(true, 100.0), unknown]
+            ),
+            FolderHealth::UpToDate
+        );
     }
 }

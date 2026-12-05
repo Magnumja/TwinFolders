@@ -69,8 +69,8 @@ describe("connection is not synchronization", () => {
   it("hub: no global 'em dia' while part of the team has not confirmed", () => {
     const team = [dev({ id: "A-1", name: "Notebook-Bruno" }), dev({ id: "C-1", name: "PC-Recepcao", connected: false, lastSeen: "2026-11-16T10:00:00Z" })];
     const peers = [
-      { deviceId: "A-1", name: "Notebook-Bruno", connected: true, completion: 100 },
-      { deviceId: "C-1", name: "PC-Recepcao", connected: false, completion: 100 },
+      { deviceId: "A-1", name: "Notebook-Bruno", connected: true, completion: 100, accepted: true },
+      { deviceId: "C-1", name: "PC-Recepcao", connected: false, completion: 100, accepted: true },
     ];
     const o = ov({ devices: team, folders: [folder({ peers })] });
     expect(hero(o, 0, "hub", "neste Mac")).toEqual({
@@ -78,10 +78,23 @@ describe("connection is not synchronization", () => {
       sub: "PC-Recepcao ainda não confirmou o recebimento: a troca retoma quando ele estiver ligado, acordado e conectado.",
       next: "add",
     });
-    const sending = ov({ devices: team, folders: [folder({ peers: [{ ...peers[0], completion: 40 }] })] });
+    const sending = ov({ devices: team, folders: [folder({ peers: [{ ...peers[0], completion: 40, accepted: true }] })] });
     expect(hero(sending, 0, "hub").title).toBe("Atualizando os computadores do time.");
     const all = ov({ devices: [team[0]], folders: [folder({ peers: [peers[0]] })] });
     expect(hero(all, 0, "hub").title).toBe("O escritório está em dia.");
+  });
+
+  it("an unknown answer is never 'tudo em dia', and a folder not accepted points to Pendências", () => {
+    const pc = dev({ id: "W-1", name: "PC-de-Casa" });
+    const unknown = ov({ devices: [pc], folders: [folder({ peers: [{ deviceId: "W-1", name: "PC-de-Casa", connected: true, completion: null, accepted: true }] })] });
+    expect(hero(unknown, 0, "personal", "neste Mac")).toEqual({
+      title: "Em dia neste Mac.",
+      sub: "Ainda não dá para saber se PC-de-Casa já recebeu: ele não informou o que tem.",
+      next: "add",
+    });
+    const notAccepted = ov({ devices: [pc], folders: [folder({ peers: [{ deviceId: "W-1", name: "PC-de-Casa", connected: true, completion: null, accepted: false }] })] });
+    expect(hero(notAccepted, 0, "personal", "neste Mac").sub).toBe("PC-de-Casa ainda não aceitou a pasta: abra Pendências lá para aceitá-la.");
+    expect(linkSummary(notAccepted, "personal")).toBe("Conectados. Em dia aqui; PC-de-Casa ainda não aceitou a pasta: abra Pendências lá para aceitá-la.");
   });
 
   it("a central with no computers still puts its first request first", () => {

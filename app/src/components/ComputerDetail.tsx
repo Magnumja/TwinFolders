@@ -67,13 +67,14 @@ export function ComputerDetail({
             <ul className="doc-list">
               {folders.map((f) => {
                 const p = f.peers.find((x) => x.deviceId === device.id);
-                const pct = p ? Math.round(p.completion) : 0;
+                // unknown stays unknown: never "Sincronizada" or "0%"
+                const text = p && !p.accepted ? "Ainda não aceitou esta pasta" : !p || p.completion === null ? "Sem informação de recebimento" : p.completion >= 100 ? "Sincronizada" : `${Math.round(p.completion)}% sincronizada`;
                 return (
                   <li key={f.id}>
                     <span className="grow">
                       <strong className="ellipsis block">{f.label}</strong>
                       <span className="sub small">
-                        {pct >= 100 ? "Sincronizada" : `${pct}% sincronizada`}
+                        {text}
                         {p && !p.connected ? " · computador offline" : ""}
                       </span>
                     </span>

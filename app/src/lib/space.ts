@@ -1,5 +1,5 @@
 import type { FolderView, Overview, Role } from "../types";
-import { behindComputers, namesList, others } from "./team";
+import { behindComputers, namesList, namesWhy, others, type Behind } from "./team";
 import { parseInviteTag } from "./invite";
 
 /** The one step the overview offers for the current state (decided together with the headline). */
@@ -58,11 +58,32 @@ export function linkSummary(o: Overview, role: Role = "personal", conflicts = 0)
       if (moving) return "Conectados. Trocando arquivos agora.";
       {
         const behind = behindComputers(o);
-        if (behind.some((b) => !b.offline)) return "Conectados. Em dia aqui; enviando as últimas mudanças.";
-        if (behind.length > 0) return `Conectados. Em dia aqui; ${namesList(behind.map((b) => b.name))} ainda não ${behind.length === 1 ? "confirmou" : "confirmaram"} o recebimento.`;
+        if (behind.some((b) => b.why === "sending")) return "Conectados. Em dia aqui; enviando as últimas mudanças.";
+        if (behind.length > 0) return `Conectados. Em dia aqui; ${notConfirmed(behind)[0]}`;
       }
       return paused > 0 ? `Conectados. As pastas ativas estão em dia (${paused} pausada${paused > 1 ? "s" : ""}).` : "Conectados e com as pastas em dia.";
   }
+}
+
+/** One sentence per reason a computer has not confirmed (none of them "sending"). */
+function notConfirmed(behind: Behind[]): string[] {
+  const out: string[] = [];
+  const notAccepted = namesWhy(behind, "notAccepted");
+  if (notAccepted.length > 0) {
+    const one = notAccepted.length === 1;
+    out.push(`${namesList(notAccepted)} ainda não ${one ? "aceitou" : "aceitaram"} a pasta: abra Pendências ${one ? "lá" : "em cada um"} para aceitá-la.`);
+  }
+  const offline = namesWhy(behind, "offline");
+  if (offline.length > 0) {
+    const one = offline.length === 1;
+    out.push(`${namesList(offline)} ainda não ${one ? "confirmou" : "confirmaram"} o recebimento: a troca retoma quando ${one ? "ele estiver ligado, acordado e conectado" : "eles estiverem ligados, acordados e conectados"}.`);
+  }
+  const unknown = namesWhy(behind, "unknown");
+  if (unknown.length > 0) {
+    const one = unknown.length === 1;
+    out.push(`Ainda não dá para saber se ${namesList(unknown)} já ${one ? "recebeu" : "receberam"}: ${one ? "ele não informou" : "eles não informaram"} o que tem.`);
+  }
+  return out;
 }
 
 /** Headline for the overview, from the real state of the space. */
@@ -130,7 +151,7 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal", he
     default: {
       // Current here; only claim "everywhere" when every computer confirmed it.
       const behind = behindComputers(o);
-      const sending = behind.filter((b) => !b.offline);
+      const sending = behind.filter((b) => b.why === "sending");
       if (sending.length > 0) {
         return {
           title: role === "hub" ? "Atualizando os computadores do time." : `Enviando as mudanças para ${namesList(sending.map((b) => b.name))}.`,
@@ -139,11 +160,11 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal", he
         };
       }
       if (behind.length > 0) {
-        const one = behind.length === 1;
+        const offline = behind.some((b) => b.why === "offline");
         return {
-          title: role === "hub" ? `Em dia ${here}. Parte do time está offline.` : `Em dia ${here}.`,
-          // Offline means "not confirmed", never "received".
-          sub: `${namesList(behind.map((b) => b.name))} ainda não ${one ? "confirmou" : "confirmaram"} o recebimento: a troca retoma quando ${one ? "ele estiver ligado, acordado e conectado" : "eles estiverem ligados, acordados e conectados"}.`,
+          title: role === "hub" && offline ? `Em dia ${here}. Parte do time está offline.` : `Em dia ${here}.`,
+          // Offline or unknown means "not confirmed", never "received".
+          sub: notConfirmed(behind).join(" "),
           next: "add",
         };
       }

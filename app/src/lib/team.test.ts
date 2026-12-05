@@ -4,7 +4,7 @@ import { behindComputers, folderReach, foldersByDevice, namesList, others, reach
 
 const dev = (id: string, name: string, connected = true): DeviceView => ({ id, name, connected, paused: false, address: "", lastSeen: null, inRate: 0, outRate: 0 });
 const folder = (id: string, peers: string[]): FolderView =>
-  ({ id, label: id, path: `/x/${id}`, health: { kind: "upToDate" }, needBytes: 0, globalBytes: 0, lastSync: null, peers: peers.map((p) => ({ deviceId: p, name: "", connected: true, completion: 100 })) }) as FolderView;
+  ({ id, label: id, path: `/x/${id}`, health: { kind: "upToDate" }, needBytes: 0, globalBytes: 0, lastSync: null, peers: peers.map((p) => ({ deviceId: p, name: "", connected: true, completion: 100, accepted: true })) }) as FolderView;
 
 const devices = [dev("A", "note-1"), dev("B", "note-2", false), dev("C", "pc-recepcao")];
 
@@ -46,17 +46,28 @@ describe("team helpers", () => {
 });
 
 describe("folder reach", () => {
-  const peer = (deviceId: string, name: string, connected: boolean, completion: number) => ({ deviceId, name, connected, completion });
+  const peer = (deviceId: string, name: string, connected: boolean, completion: number | null, accepted = true) => ({ deviceId, name, connected, completion, accepted });
   const shared = (peers: ReturnType<typeof peer>[], kind: "upToDate" | "paused" = "upToDate") =>
     ({ id: "f", label: "F", path: "/f", health: { kind }, needBytes: 0, globalBytes: 0, lastSync: null, peers }) as FolderView;
 
   it("never counts an offline computer as current, and names who is missing", () => {
     const f = shared([peer("A", "note-1", true, 100), peer("B", "note-2", true, 70), peer("C", "pc-recepcao", false, 100)]);
-    expect(folderReach(f)).toEqual({ total: 3, behind: [{ name: "note-2", offline: false }, { name: "pc-recepcao", offline: true }] });
+    expect(folderReach(f)).toEqual({ total: 3, behind: [{ name: "note-2", why: "sending" }, { name: "pc-recepcao", why: "offline" }] });
     expect(reachText(folderReach(f).behind)).toBe("Enviando para note-2");
-    expect(reachText([{ name: "pc-recepcao", offline: true }])).toBe("Sem confirmação de pc-recepcao (desligado ou sem rede)");
-    expect(reachText([{ name: "a", offline: true }, { name: "b", offline: true }])).toBe("Sem confirmação de a e b (desligados ou sem rede)");
+    expect(reachText([{ name: "pc-recepcao", why: "offline" }])).toBe("Sem confirmação de pc-recepcao (desligado ou sem rede)");
+    expect(reachText([{ name: "a", why: "offline" }, { name: "b", why: "offline" }])).toBe("Sem confirmação de a e b (desligados ou sem rede)");
     expect(folderReach(shared([peer("A", "note-1", true, 100)])).behind).toEqual([]);
+  });
+
+  it("keeps an unknown answer unknown and names a folder not accepted yet", () => {
+    const unknown = shared([peer("A", "note-1", true, null)]);
+    expect(folderReach(unknown).behind).toEqual([{ name: "note-1", why: "unknown" }]);
+    expect(reachText(folderReach(unknown).behind)).toBe("Não sabemos se note-1 já recebeu");
+    const notAccepted = shared([peer("A", "note-1", true, null, false), peer("C", "pc", false, 100)]);
+    // the step someone can take comes before the wait
+    expect(reachText(folderReach(notAccepted).behind)).toBe("note-1 ainda não aceitou a pasta · Sem confirmação de pc (desligado ou sem rede)");
+    // an unknown answer is still named next to an offline computer
+    expect(reachText([{ name: "pc", why: "offline" }, { name: "note-1", why: "unknown" }])).toBe("Sem confirmação de pc (desligado ou sem rede) · Não sabemos se note-1 já recebeu");
   });
 
   it("lists each lagging computer once and ignores paused folders", () => {
@@ -64,7 +75,7 @@ describe("folder reach", () => {
       devices: [],
       folders: [shared([peer("C", "pc", false, 100)]), shared([peer("C", "pc", false, 100)]), shared([peer("B", "x", true, 10)], "paused")],
     } as unknown as Overview;
-    expect(behindComputers(o)).toEqual([{ name: "pc", offline: true }]);
+    expect(behindComputers(o)).toEqual([{ name: "pc", why: "offline" }]);
     expect(namesList(["a", "b", "c", "d"])).toBe("a, b e mais 2");
   });
 });

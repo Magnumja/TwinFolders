@@ -30,7 +30,7 @@ afterEach(cleanup);
 const actions = () => ({ refresh: vi.fn(async () => {}), refreshConflicts: vi.fn(async () => {}), add: vi.fn(), ignores: vi.fn(), versions: vi.fn(), share: vi.fn(), go: vi.fn() });
 const ov = (p: Partial<Overview> = {}): Overview => ({ myId: "MACANA0-AAAAAAA", myName: "MacBook", devices: [], folders: [], pendingDevices: [], pendingFolders: [], ...p });
 const peer: DeviceView = { id: "WINCASA-AAAAAAA", name: "PC-de-Casa", connected: true, paused: false, address: "tcp://100.1.1.1:22000", lastSeen: "2026-11-30T10:00:00Z", inRate: 0, outRate: 0 };
-const folder: FolderView = { id: "f", label: "Contratos", path: "/x/Contratos", health: { kind: "upToDate" }, needBytes: 0, globalBytes: 10, lastSync: null, peers: [{ deviceId: peer.id, name: peer.name, connected: true, completion: 100 }] };
+const folder: FolderView = { id: "f", label: "Contratos", path: "/x/Contratos", health: { kind: "upToDate" }, needBytes: 0, globalBytes: 10, lastSync: null, peers: [{ deviceId: peer.id, name: peer.name, connected: true, completion: 100, accepted: true }] };
 
 function inRole(role: Role, ws: Workspace, ui: React.ReactNode) {
   return render(
