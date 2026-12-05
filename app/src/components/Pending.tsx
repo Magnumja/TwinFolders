@@ -103,7 +103,7 @@ export function Pending({ overview, onChange }: { overview: Overview; onChange: 
           <motion.article key={`${f.folderId}-${f.offeredBy}`} className="card row pending" {...item}>
             <div className="grow">
               <strong>{name(f.offeredBy)}</strong> quer compartilhar a pasta <strong>{f.label || f.folderId}</strong>
-              <p className="sub">Ao aceitar, você escolhe onde guardar neste computador. A partir daí, a pasta fica igual nos computadores que a compartilham.</p>
+              <p className="sub">Ao aceitar, você escolhe onde guardar a pasta neste computador. Depois disso, alterações e exclusões feitas em um computador também acontecem nos outros que a compartilham.</p>
             </div>
             <motion.button className="btn btn-primary" disabled={busy === f.folderId} onClick={() => accept(f.folderId, f.offeredBy, f.label)} whileTap={m.press}>Escolher onde guardar…</motion.button>
           </motion.article>

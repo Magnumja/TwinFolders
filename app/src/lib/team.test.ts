@@ -54,8 +54,8 @@ describe("folder reach", () => {
     const f = shared([peer("A", "note-1", true, 100), peer("B", "note-2", true, 70), peer("C", "pc-recepcao", false, 100)]);
     expect(folderReach(f)).toEqual({ total: 3, behind: [{ name: "note-2", offline: false }, { name: "pc-recepcao", offline: true }] });
     expect(reachText(folderReach(f).behind)).toBe("Enviando para note-2");
-    expect(reachText([{ name: "pc-recepcao", offline: true }])).toBe("pc-recepcao recebe quando ficar online");
-    expect(reachText([{ name: "a", offline: true }, { name: "b", offline: true }])).toBe("a e b recebem quando ficarem online");
+    expect(reachText([{ name: "pc-recepcao", offline: true }])).toBe("Sem confirmação de pc-recepcao (desligado ou sem rede)");
+    expect(reachText([{ name: "a", offline: true }, { name: "b", offline: true }])).toBe("Sem confirmação de a e b (desligados ou sem rede)");
     expect(folderReach(shared([peer("A", "note-1", true, 100)])).behind).toEqual([]);
   });
 

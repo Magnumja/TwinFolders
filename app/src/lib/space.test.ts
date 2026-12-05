@@ -61,7 +61,7 @@ describe("connection is not synchronization", () => {
       pendingDevices: [{ deviceId: "NEW", name: "Notebook", address: "", time: "" }],
       pendingFolders: [{ folderId: "x", offeredBy: "WIN1234-X", label: "Modelos", time: "" }],
     });
-    expect(hero(pend, 0)).toEqual({ title: "Dois pedidos esperam a sua decisão.", sub: "Um computador pediu para entrar e uma pasta foi oferecida. Nada é aceito sem a sua escolha.", next: "request" });
+    expect(hero(pend, 0)).toEqual({ title: "Dois pedidos esperam a sua decisão.", sub: "Notebook pediu para entrar e uma pasta foi oferecida. Nada é aceito sem a sua escolha.", next: "request" });
     // conflicts still come first
     expect(hero(pend, 1).title).toBe("Um arquivo precisa de você.");
   });
@@ -73,11 +73,26 @@ describe("connection is not synchronization", () => {
       { deviceId: "C-1", name: "PC-Recepcao", connected: false, completion: 100 },
     ];
     const o = ov({ devices: team, folders: [folder({ peers })] });
-    expect(hero(o, 0, "hub")).toEqual({ title: "Em dia aqui. Parte do time está offline.", sub: "PC-Recepcao recebe as mudanças quando ficar online.", next: "add" });
+    expect(hero(o, 0, "hub", "neste Mac")).toEqual({
+      title: "Em dia neste Mac. Parte do time está offline.",
+      sub: "PC-Recepcao ainda não confirmou o recebimento: a troca retoma quando ele estiver ligado, acordado e conectado.",
+      next: "add",
+    });
     const sending = ov({ devices: team, folders: [folder({ peers: [{ ...peers[0], completion: 40 }] })] });
     expect(hero(sending, 0, "hub").title).toBe("Atualizando os computadores do time.");
     const all = ov({ devices: [team[0]], folders: [folder({ peers: [peers[0]] })] });
     expect(hero(all, 0, "hub").title).toBe("O escritório está em dia.");
+  });
+
+  it("a central with no computers still puts its first request first", () => {
+    const first = ov({ pendingDevices: [{ deviceId: "NEW", name: "Notebook", address: "", time: "" }] });
+    expect(hero(first, 0, "hub")).toMatchObject({ title: "Um pedido espera a sua decisão.", next: "request" });
+    expect(hero(ov({}), 0, "hub")).toMatchObject({ title: "Convide o primeiro computador do time.", next: "invite" });
+  });
+
+  it("paused folders lead to choosing which one to resume, not to adding another", () => {
+    const paused = ov({ devices: [dev({})], folders: [folder({ health: { kind: "paused" } })] });
+    expect(hero(paused, 0)).toMatchObject({ title: "Suas pastas estão pausadas.", next: "paused" });
   });
 
   it("member: speaks about the central, not about pairing", () => {

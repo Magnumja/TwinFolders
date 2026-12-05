@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
 import type { ConflictEntry, FolderConflicts, Overview, Resolution, ResolveOutcome } from "../types";
@@ -15,10 +15,10 @@ import { motionTokens, springs } from "../lib/motion-tokens";
 import { staggerContainer, useSafeMotion } from "../hooks/useSafeMotion";
 import { useToast } from "./Toasts";
 
-const OPTIONS: { r: Resolution; label: string; hint: string; primary?: boolean }[] = [
-  { r: "keepMine", label: "Manter a atual", hint: "A cópia em conflito vai para o histórico de versões." },
-  { r: "keepOther", label: "Usar a cópia", hint: "A versão atual vai para o histórico e a cópia toma o lugar dela." },
-  { r: "keepBoth", label: "Manter as duas", hint: "A cópia ganha um nome legível ao lado do arquivo.", primary: true },
+const OPTIONS: { r: Resolution; label: string; primary?: boolean }[] = [
+  { r: "keepMine", label: "Manter a atual" },
+  { r: "keepOther", label: "Usar a cópia" },
+  { r: "keepBoth", label: "Manter as duas", primary: true },
 ];
 
 function ConflictCard({
@@ -36,6 +36,19 @@ function ConflictCard({
   const toast = useToast();
   const [busy, setBusy] = useState<Resolution | null>(null);
   const author = authorOf(c.deviceShortId, overview.myId, overview.devices);
+  const idBase = useId();
+  // What each choice does, from resolve.rs, said before the click with the metadata we have.
+  const name = baseName(c.originalPath);
+  const cur = c.originalSize === null ? "" : ` (${formatBytes(c.originalSize)})`;
+  const copy = formatBytes(c.conflictSize);
+  const effect = (r: Resolution) =>
+    r === "keepMine"
+      ? c.originalSize === null
+        ? `O arquivo continua apagado. A cópia de ${author} vai para o histórico de versões da pasta.`
+        : `Fica a versão atual${cur}. A cópia de ${author} (${copy}) vai para o histórico de versões da pasta.`
+      : r === "keepOther"
+        ? `A cópia de ${author} (${copy}) passa a ser “${name}”. A versão atual${cur} vai para o histórico de versões da pasta.`
+        : `As duas ficam na pasta: a cópia de ${author} fica ao lado de “${name}”, com “(conflito …)” no nome. Nada vai para o histórico.`;
 
   const resolve = async (r: Resolution) => {
     setBusy(r);
@@ -82,21 +95,23 @@ function ConflictCard({
           <span className="muted small">alterada em <time dateTime={c.when}>{when(c.when)}</time></span>
         </div>
       </div>
-      <div className="conflict-actions" role="group" aria-label={`Resolver ${baseName(c.originalPath)}`}>
+      <ul className="conflict-options" aria-label={`Resolver ${name}`}>
         {OPTIONS.map((o) => (
-          <motion.button
-            key={o.r}
-            className={o.primary ? "btn btn-primary" : "btn"}
-            title={o.hint}
-            disabled={busy !== null || (o.r === "keepOther" && c.originalSize === null)}
-            whileTap={m.press}
-            transition={springs.snappy}
-            onClick={() => resolve(o.r)}
-          >
-            {busy === o.r ? "Resolvendo…" : o.label}
-          </motion.button>
+          <li key={o.r} className={o.primary ? "conflict-option recommended" : "conflict-option"}>
+            <motion.button
+              className={o.primary ? "btn btn-primary" : "btn"}
+              aria-describedby={`${idBase}-${o.r}`}
+              disabled={busy !== null || (o.r === "keepOther" && c.originalSize === null)}
+              whileTap={m.press}
+              transition={springs.snappy}
+              onClick={() => resolve(o.r)}
+            >
+              {busy === o.r ? "Resolvendo…" : o.label}
+            </motion.button>
+            <span id={`${idBase}-${o.r}`} className="small">{effect(o.r)}</span>
+          </li>
         ))}
-      </div>
+      </ul>
     </motion.article>
   );
 }

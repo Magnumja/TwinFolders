@@ -1,8 +1,9 @@
 import type { FolderView, Overview, Role } from "../types";
 import { behindComputers, namesList, others } from "./team";
+import { parseInviteTag } from "./invite";
 
 /** The one step the overview offers for the current state (decided together with the headline). */
-export type NextStep = "invite" | "paste-invite" | "error" | "conflict" | "conflicts" | "request" | "folder-offer" | "add";
+export type NextStep = "invite" | "paste-invite" | "error" | "conflict" | "conflicts" | "request" | "folder-offer" | "paused" | "add";
 
 export interface Hero {
   title: string;
@@ -58,16 +59,18 @@ export function linkSummary(o: Overview, role: Role = "personal", conflicts = 0)
       {
         const behind = behindComputers(o);
         if (behind.some((b) => !b.offline)) return "Conectados. Em dia aqui; enviando as últimas mudanças.";
-        if (behind.length > 0) return `Conectados. Em dia aqui; ${namesList(behind.map((b) => b.name))} ${behind.length === 1 ? "recebe" : "recebem"} quando ficar online.`;
+        if (behind.length > 0) return `Conectados. Em dia aqui; ${namesList(behind.map((b) => b.name))} ainda não ${behind.length === 1 ? "confirmou" : "confirmaram"} o recebimento.`;
       }
       return paused > 0 ? `Conectados. As pastas ativas estão em dia (${paused} pausada${paused > 1 ? "s" : ""}).` : "Conectados e com as pastas em dia.";
   }
 }
 
 /** Headline for the overview, from the real state of the space. */
-export function hero(o: Overview, conflicts: number, role: Role = "personal"): Hero {
+/** `here` names this computer for local-only evidence ("neste Mac", "neste PC"). */
+export function hero(o: Overview, conflicts: number, role: Role = "personal", here = "neste computador"): Hero {
   const other = others(o.devices.length, role);
-  if (o.devices.length === 0) {
+  // A first request outranks the empty-state invitation, even with zero computers paired.
+  if (o.devices.length === 0 && !(role !== "member" && o.pendingDevices.length > 0)) {
     if (role === "member") return { title: "Entre no escritório com o convite.", sub: "Cole o convite que a central enviou. Este computador passa a falar só com ela.", next: "paste-invite" };
     if (role === "hub") return { title: "Convide o primeiro computador do time.", sub: "Gere um convite, escolha as pastas que ele recebe e envie a quem vai usar o computador.", next: "invite" };
     return { title: "Vamos conectar seus computadores.", sub: "Siga os passos abaixo. Leva um minuto e você só faz uma vez." };
@@ -88,7 +91,8 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
   const pend = devReq + o.pendingFolders.length;
   if (pend > 0) {
     const parts: string[] = [];
-    if (devReq) parts.push(devReq === 1 ? "um computador pediu para entrar" : `${devReq} computadores pediram para entrar`);
+    // Name the computer when there is one: that is who the person is about to approve.
+    if (devReq) parts.push(devReq === 1 ? `${parseInviteTag(o.pendingDevices[0].name).name || "um computador"} pediu para entrar` : `${devReq} computadores pediram para entrar`);
     if (o.pendingFolders.length) parts.push(o.pendingFolders.length === 1 ? "uma pasta foi oferecida" : `${o.pendingFolders.length} pastas foram oferecidas`);
     const what = parts.join(" e ");
     return {
@@ -110,7 +114,7 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
   if (!o.devices.some((d) => d.connected && !d.paused)) {
     return {
       title: `Seu espaço espera ${other}.`,
-      sub: o.devices.length > 1 ? "Assim que eles estiverem ligados, tudo sincroniza sozinho." : "Assim que os dois estiverem ligados, tudo sincroniza sozinho.",
+      sub: "A troca retoma sozinha quando os computadores estiverem ligados, acordados e conectados.",
     };
   }
   // Connected. Whether things are current is the folders' call, not the link's.
@@ -122,7 +126,7 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
     case "waiting":
       return { title: "Conectados. Há pastas aguardando atualização.", sub: `Algumas pastas continuam quando ${other} ficar online.`, next: "add" };
     case "paused":
-      return { title: "Suas pastas estão pausadas.", sub: "Nada muda até você retomar. Você pode retomar quando quiser.", next: "add" };
+      return { title: "Suas pastas estão pausadas.", sub: "Nada muda até você retomar. Escolha qual pasta retomar.", next: "paused" };
     default: {
       // Current here; only claim "everywhere" when every computer confirmed it.
       const behind = behindComputers(o);
@@ -130,15 +134,16 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal"): H
       if (sending.length > 0) {
         return {
           title: role === "hub" ? "Atualizando os computadores do time." : `Enviando as mudanças para ${namesList(sending.map((b) => b.name))}.`,
-          sub: "As pastas já estão em dia neste computador; os outros recebem em seguida.",
+          sub: `As pastas já estão em dia ${here}; os outros recebem em seguida.`,
           next: "add",
         };
       }
       if (behind.length > 0) {
         const one = behind.length === 1;
         return {
-          title: role === "hub" ? "Em dia aqui. Parte do time está offline." : "Em dia neste computador.",
-          sub: `${namesList(behind.map((b) => b.name))} ${one ? "recebe" : "recebem"} as mudanças quando ${one ? "ficar" : "ficarem"} online.`,
+          title: role === "hub" ? `Em dia ${here}. Parte do time está offline.` : `Em dia ${here}.`,
+          // Offline means "not confirmed", never "received".
+          sub: `${namesList(behind.map((b) => b.name))} ainda não ${one ? "confirmou" : "confirmaram"} o recebimento: a troca retoma quando ${one ? "ele estiver ligado, acordado e conectado" : "eles estiverem ligados, acordados e conectados"}.`,
           next: "add",
         };
       }

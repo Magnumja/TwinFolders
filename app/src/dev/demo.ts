@@ -3,7 +3,7 @@
 // import.meta.env.DEV is true AND the URL has ?demo=, so production builds
 // never include it. Names and files are fictional.
 //
-//   ?demo=personal|hub|member  &state=ok|syncing|waiting|paused|offline|error|conflict|pending|empty|joining|first (no computers yet)
+//   ?demo=personal|hub|member  &state=ok|syncing|waiting|paused|offline|error|conflict|pending|empty|joining|first (no computers yet)|first-request (no computers, one request arriving)
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { ActivityEntry, FolderConflicts, FolderView, Overview, Role } from "../types";
 
@@ -26,8 +26,10 @@ export function installDemo(search: string) {
       : role === "member"
         ? [{ p: "MACCENT", name: "MacBook da Central" }]
         : [{ p: "WINCASA", name: "PC-de-Casa" }];
+  // &long=1: very long computer and folder names, to check truncation.
+  if (q.has("long")) peers.forEach((p) => (p.name = `${p.name} do escritório da avenida principal, sala 12`));
   const offline = state === "offline" || state === "joining";
-  const devices = (state === "first" ? [] : peers).map((x, i) => ({
+  const devices = (state === "first" || state === "first-request" ? [] : peers).map((x, i) => ({
     id: id(x.p),
     name: x.name,
     connected: !offline && !(role === "hub" && i === 2),
@@ -48,8 +50,9 @@ export function installDemo(search: string) {
     empty: [],
     joining: [],
     first: [],
+    "first-request": [],
   };
-  const labels = ["Clientes", "Contratos 2026", "Financeiro"];
+  const labels = q.has("long") ? ["Clientes com processos em andamento no tribunal regional", "Contratos 2026", "Financeiro"] : ["Clientes", "Contratos 2026", "Financeiro"];
   const health = (k: string): FolderView["health"] =>
     k === "syncing" ? { kind: "syncing", percent: 62.4 } : k === "error" ? { kind: "error", message: "Sem permissão para gravar na pasta Contratos 2026." } : ({ kind: k } as FolderView["health"]);
   const folders: FolderView[] = (kinds[state] ?? kinds.ok).map((k, i) => ({
@@ -68,7 +71,7 @@ export function installDemo(search: string) {
     myName: role === "member" ? "Notebook-Bruno" : "MacBook da Ana",
     devices,
     folders,
-    pendingDevices: state === "pending" ? [{ deviceId: id("NOTEDIE"), name: "Notebook-Diego", address: "tcp://100.101.2.40:22000", time: ago(2) }] : [],
+    pendingDevices: state === "pending" || state === "first-request" ? [{ deviceId: id("NOTEDIE"), name: "Notebook-Diego", address: "tcp://100.101.2.40:22000", time: ago(2) }] : [],
     pendingFolders: state === "pending" && devices[0] ? [{ folderId: "x1", offeredBy: devices[0].id, label: "Modelos de documento", time: ago(5) }] : [],
   };
 

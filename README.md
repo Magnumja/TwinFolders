@@ -197,7 +197,7 @@ Interface sem o backend: `npm --prefix app run dev` e abra `http://localhost:142
 
 Publicar uma versão: [docs/release.md](docs/release.md). Dependências checadas no CI com `cargo deny check` ([deny.toml](deny.toml)) e `npm audit`.
 
-Documentos: [SPEC.md](SPEC.md) (requisitos e critérios de aceite) · [docs/TASKS.md](docs/TASKS.md) (fatias e pendências) · [docs/research.md](docs/research.md) (APIs verificadas nas docs oficiais).
+Documentos: [SPEC.md](SPEC.md) (requisitos e critérios de aceite) · [docs/TASKS.md](docs/TASKS.md) (fatias e pendências) · [docs/research.md](docs/research.md) (APIs verificadas nas docs oficiais) · [docs/validacao-com-clientes.md](docs/validacao-com-clientes.md) (tarefas sem dicas para testar com quem usa).
 
 ## Roadmap
 

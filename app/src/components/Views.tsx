@@ -55,16 +55,19 @@ import {
 export type LinkState = "flow" | "on" | "off" | "none";
 
 const FILE_MANAGER = typeof navigator !== "undefined" && navigator.userAgent.includes("Windows") ? "Explorer" : "Finder";
+/** This computer, for evidence that only holds here. */
+const HERE = typeof navigator === "undefined" ? "neste computador" : navigator.userAgent.includes("Windows") ? "neste PC" : navigator.userAgent.includes("Mac") ? "neste Mac" : "neste computador";
 
 /**
  * After a click on a summary: wait until the target exists (screens swap with
  * an animation), then bring it into view and move focus there, so nobody has
  * to look again for what the app just pointed at.
  */
-function landOn(id: string) {
+function landOn(id: string, avoid: Element | null = null) {
   const t0 = performance.now();
   const step = () => {
-    const el = document.getElementById(id);
+    // During the animated swap the leaving screen may still hold the same id: skip it.
+    const el = Array.from(document.querySelectorAll<HTMLElement>(`[id="${id.replace(/"/g, '\\"')}"]`)).find((e) => e !== avoid);
     if (el) {
       el.scrollIntoView?.({ block: "center" });
       el.focus({ preventScroll: true });
@@ -292,7 +295,7 @@ function RowMenu({ f, actions }: { f: FolderView; actions: Actions }) {
   return <ActionMenu label={`Mais ações para a pasta ${f.label}`} items={items} />;
 }
 
-function StatusCell({ f, onResume }: { f: FolderView; onResume: () => void }) {
+function StatusCell({ f, onResume, here = HERE }: { f: FolderView; onResume: () => void; here?: string }) {
   const h = describeHealth(f.health);
   if (f.health.kind === "syncing") {
     return (
@@ -306,7 +309,7 @@ function StatusCell({ f, onResume }: { f: FolderView; onResume: () => void }) {
     return (
       <span className="status status-muted">
         <span className="status-line">Pausada</span>
-        <button className="inline-link" onClick={onResume} aria-label={`Retomar a pasta ${f.label}`}>Retomar</button>
+        <button id={`retomar-${f.id}`} className="inline-link" onClick={onResume} aria-label={`Retomar a pasta ${f.label}`}>Retomar</button>
       </span>
     );
   }
@@ -317,7 +320,7 @@ function StatusCell({ f, onResume }: { f: FolderView; onResume: () => void }) {
       return (
         <span className="status status-ok">
           <span className="status-line">
-            <Dot tone="ok" /> Em dia aqui
+            <Dot tone="ok" /> Em dia {here}
           </span>
           <span className="status-reach">{reachText(behind)}</span>
         </span>
@@ -336,7 +339,7 @@ function StatusCell({ f, onResume }: { f: FolderView; onResume: () => void }) {
   );
 }
 
-function FolderRow({ f, actions, compact, devices }: { f: FolderView; actions: Actions; compact?: boolean; devices?: DeviceView[] }) {
+function FolderRow({ f, actions, compact, devices, here, conflict }: { f: FolderView; actions: Actions; compact?: boolean; devices?: DeviceView[]; here?: string; conflict?: { n: number; first: string } }) {
   const h = describeHealth(f.health);
   const act = useFolderActions(f, actions);
   return (
@@ -346,12 +349,14 @@ function FolderRow({ f, actions, compact, devices }: { f: FolderView; actions: A
           <IconFolder />
         </span>
         <span className="grow">
-          <button className="name-btn ellipsis" onClick={act.reveal} aria-label={`Abrir a pasta ${f.label} no ${FILE_MANAGER}`} title={`Abrir no ${FILE_MANAGER}: ${f.path}`}>{f.label}</button>
+          <button id={`pasta-${f.id}`} className="name-btn ellipsis" onClick={act.reveal} aria-label={`Abrir a pasta ${f.label} no ${FILE_MANAGER}`} title={`Abrir no ${FILE_MANAGER}: ${f.path}`}>{f.label}</button>
           <span className="sub ellipsis" title={f.path}>{devices && devices.length > 1 ? sharedWith(f, devices) : f.path}</span>
           {h.detail && <span className="error small block">{h.detail}</span>}
+          {/* a folder can be synced and still hold a file with two versions */}
+          {conflict && <span className="folder-conflict">Duas versões de {conflict.first}{conflict.n > 1 ? ` e mais ${conflict.n - 1}` : ""}</span>}
         </span>
       </span>
-      <span role="cell"><StatusCell f={f} onResume={act.togglePause} /></span>
+      <span role="cell"><StatusCell f={f} onResume={act.togglePause} here={here} /></span>
       <span role="cell" className="col-size">
         {formatBytes(f.globalBytes)}
         {f.needBytes > 0 && <span className="sub block">faltam {formatBytes(f.needBytes)}</span>}
@@ -364,9 +369,10 @@ function FolderRow({ f, actions, compact, devices }: { f: FolderView; actions: A
   );
 }
 
-export function FoldersTable({ folders, actions, limit, compact, title = "Suas pastas", devices, bare }: { folders: FolderView[]; actions: Actions; limit?: number; compact?: boolean; title?: string; devices?: DeviceView[]; bare?: boolean }) {
+export function FoldersTable({ folders, actions, limit, compact, title = "Suas pastas", devices, bare, conflicts, here }: { folders: FolderView[]; actions: Actions; limit?: number; compact?: boolean; title?: string; devices?: DeviceView[]; bare?: boolean; conflicts?: FolderConflicts[]; here?: string }) {
   // No other computer yet: adding a folder would have nowhere to go.
   const noPeer = devices !== undefined && devices.length === 0;
+  const byFolder = new Map((conflicts ?? []).filter((c) => c.conflicts.length > 0).map((c) => [c.folderId, { n: c.conflicts.length, first: c.conflicts[0].originalPath.split("/").pop() ?? c.conflicts[0].originalPath }]));
   const [tab, setTab] = useState<FolderTab>("all");
   const [query, setQuery] = useState("");
   const syncing = folders.filter((f) => f.health.kind === "syncing" || f.health.kind === "scanning").length;
@@ -415,7 +421,7 @@ export function FoldersTable({ folders, actions, limit, compact, title = "Suas p
             </div>
             <AnimatePresence mode="popLayout" initial={false}>
               {visible.map((f) => (
-                <FolderRow key={f.id} f={f} actions={actions} compact={compact} devices={devices} />
+                <FolderRow key={f.id} f={f} actions={actions} compact={compact} devices={devices} here={here} conflict={byFolder.get(f.id)} />
               ))}
             </AnimatePresence>
             {visible.length === 0 && (
@@ -483,7 +489,7 @@ function Callout({ tone, icon, title, text, onClick }: { tone: "wait" | "busy"; 
   );
 }
 
-function SideCallouts({ overview, conflicts, go }: { overview: Overview; conflicts: number; go: (v: View) => void }) {
+function SideCallouts({ overview, go }: { overview: Overview; go: (v: View) => void }) {
   const name = (id: string) => overview.devices.find((d) => d.id === id)?.name || shortId(id);
   const role = useRole();
   const pf = overview.pendingFolders;
@@ -495,9 +501,6 @@ function SideCallouts({ overview, conflicts, go }: { overview: Overview; conflic
   };
   return (
     <AnimatePresence initial={false}>
-      {conflicts > 0 && (
-        <Callout key="c" tone="wait" icon={<IconAlert />} title={conflicts === 1 ? "Comparar versões" : `Revisar ${conflicts} conflitos`} text="O mesmo arquivo mudou em dois computadores. As duas versões foram guardadas." onClick={() => open("conflitos")} />
-      )}
       {pd.length > 0 && (
         <Callout key="d" tone="busy" icon={<IconMonitor />} title={`${parseInviteTag(pd[0].name).name || shortId(pd[0].deviceId)} quer se conectar`} text={role === "hub" ? "Confira a identidade antes de aprovar." : "Aprove só se for um computador seu."} onClick={() => open("pedidos")} />
       )}
@@ -514,16 +517,20 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
   const role = useRole();
   const n = totalConflicts(conflicts);
   // One rule decides the headline AND the step; below only turns the step into a button.
-  const h = hero(overview, n, role);
+  const here = profile?.os === "windows" ? "neste PC" : profile?.os === "macos" ? "neste Mac" : HERE;
+  const h = hero(overview, n, role, here);
   const team = role === "hub" || overview.devices.length > 1;
   const { ws } = useWorkspace();
   const [inviting, setInviting] = useState(false);
   const errors = overview.folders.filter((f) => f.health.kind === "error").length;
+  const firstError = overview.folders.find((f) => f.health.kind === "error");
+  const firstPaused = overview.folders.find((f) => f.health.kind === "paused");
   const requests = role === "member" ? 0 : overview.pendingDevices.length;
   const offers = overview.pendingFolders.length;
   const to = (v: View, id: string) => {
+    const stale = document.getElementById(id); // the copy on this (leaving) screen, if any
     actions.go(v);
-    landOn(id);
+    landOn(id, stale);
   };
   const primary = (label: ReactNode, onClick: () => void) => (
     <PressButton className="btn btn-primary" onClick={onClick}>
@@ -533,7 +540,10 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
   const STEP: Record<NextStep, () => ReactNode> = {
     "paste-invite": () => primary("Colar convite", () => landOn("convite")),
     invite: () => primary(<><IconPlus /> Convidar computador</>, () => setInviting(true)),
-    error: () => primary(<><IconAlert /> Ver {errors === 1 ? "pasta com erro" : "pastas com erro"}</>, () => actions.go("folders")),
+    // One faulty folder: land on its row, where the message says what to fix.
+    error: () => primary(<><IconAlert /> Ver {errors === 1 ? "pasta com erro" : "pastas com erro"}</>, () => (errors === 1 ? to("folders", `pasta-${firstError?.id}`) : actions.go("folders"))),
+    // Paused: take the person to the folders, on the first one's "Retomar".
+    paused: () => primary("Escolher qual retomar", () => to("folders", `retomar-${firstPaused?.id}`)),
     conflict: () => primary(<><IconAlert /> Comparar versões</>, () => to("pending", "conflitos")),
     conflicts: () => primary(<><IconAlert /> Revisar conflitos</>, () => to("pending", "conflitos")),
     request: () => primary(<><IconInbox /> Revisar {requests + offers === 1 ? "pedido" : "pedidos"}</>, () => to("pending", "pedidos")),
@@ -544,6 +554,8 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
   return (
     <div className="view">
       <Hero title={h.title} sub={h.sub} action={h.next ? STEP[h.next]() : undefined} />
+      {/* announced only when the situation changes, not on every poll */}
+      <p className="sr-only" role="status">{h.title}</p>
       {/* An invited computer joins through the central; the central starts with an invite. */}
       {role === "member" ? (
         firstJoin ? <JoinPanel onJoined={actions.refresh} /> : <JoinWaiting ws={ws} />
@@ -552,10 +564,10 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
       )}
       {overview.devices.length > 0 && (team ? <TeamStrip devices={overview.devices} onManage={() => actions.go("computers")} /> : <LinkCard overview={overview} profile={profile} conflicts={n} />)}
       {overview.folders.length > 0 && <div className="split">
-        <FoldersTable folders={overview.folders} actions={actions} limit={6} compact devices={overview.devices} />
+        <FoldersTable folders={overview.folders} actions={actions} limit={6} compact devices={overview.devices} conflicts={conflicts} here={here} />
         <div className="side">
           <TransferCard overview={overview} />
-          <SideCallouts overview={overview} conflicts={n} go={actions.go} />
+          <SideCallouts overview={overview} go={actions.go} />
         </div>
       </div>}
       <AnimatePresence>

@@ -62,7 +62,7 @@ export function namesList(names: string[]): string {
 export function reachText(behind: Behind[]): string {
   const sending = behind.filter((b) => !b.offline);
   if (sending.length > 0) return `Enviando para ${namesList(sending.map((b) => b.name))}`;
-  return behind.length === 1 ? `${behind[0].name} recebe quando ficar online` : `${namesList(behind.map((b) => b.name))} recebem quando ficarem online`;
+  return behind.length === 1 ? `Sem confirmação de ${behind[0].name} (desligado ou sem rede)` : `Sem confirmação de ${namesList(behind.map((b) => b.name))} (desligados ou sem rede)`;
 }
 
 /** Names of the computers a folder goes to, for the folder row. */

@@ -16,7 +16,7 @@ function baseName(p: string): string {
   return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 }
 
-export function AddFolder({ devices, onClose, onDone }: { devices: DeviceView[]; onClose: () => void; onDone: (label: string) => void }) {
+export function AddFolder({ devices, onClose, onDone }: { devices: DeviceView[]; onClose: () => void; onDone: (label: string, to: string[]) => void }) {
   const m = useSafeMotion(motionTokens.distance.sm);
   const [path, setPath] = useState<string | null>(null);
   const [report, setReport] = useState<PreflightReport | null>(null);
@@ -60,7 +60,7 @@ export function AddFolder({ devices, onClose, onDone }: { devices: DeviceView[];
         peerIds,
         extraIgnores: extras.split("\n").map((l) => l.trim()).filter(Boolean),
       });
-      onDone(label.trim());
+      onDone(label.trim(), peerIds.map((id) => devices.find((d) => d.id === id)?.name || shortId(id)));
     } catch (e) {
       setError(String(e));
       setBusy(null);
@@ -157,7 +157,7 @@ export function AddFolder({ devices, onClose, onDone }: { devices: DeviceView[];
           <div className="actions">
             <button className="btn" onClick={onClose}>Cancelar</button>
             <motion.button className="btn btn-primary" onClick={share} disabled={!canShare} whileTap={canShare ? m.press : undefined} transition={springs.snappy}>
-              {peerName ? `Compartilhar com ${peerName}` : "Compartilhar"}
+              {peerName ? `Oferecer a ${peerName}` : peerIds.length > 1 ? `Oferecer a ${peerIds.length} computadores` : "Oferecer pasta"}
             </motion.button>
           </div>
         </div>

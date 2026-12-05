@@ -8,6 +8,7 @@ import { totalConflicts } from "./lib/conflicts";
 import { motionTokens } from "./lib/motion-tokens";
 import { useSafeMotion } from "./hooks/useSafeMotion";
 import { AddFolder } from "./components/AddFolder";
+import { namesList } from "./lib/team";
 import { IgnoreEditor } from "./components/IgnoreEditor";
 import { VersioningEditor } from "./components/VersioningEditor";
 import { Preferences, Sidebar, Topbar, VIEW_KEYS } from "./components/Shell";
@@ -225,9 +226,9 @@ function AppShell() {
             key="add"
             devices={overview.devices}
             onClose={() => setAdding(false)}
-            onDone={(label) => {
+            onDone={(label, to) => {
               setAdding(false);
-              toast("ok", `"${label}" agora é sincronizada. Aceite a pasta em cada computador escolhido.`);
+              toast("ok", `Pasta “${label}” oferecida a ${namesList(to)}. Abra Pendências ${to.length === 1 ? "lá" : "em cada um"} para aceitá-la.`);
               refresh();
             }}
           />

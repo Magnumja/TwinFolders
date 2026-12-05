@@ -75,6 +75,9 @@ describe("headline and action agree", () => {
     const ui = inRole("personal", { role: "personal" }, <OverviewView overview={ov({ devices: [peer], folders: [folder] })} profile={null} conflicts={one} actions={a} />);
     expect(ui.getByRole("heading", { name: "Um arquivo precisa de você." })).toBeTruthy();
     expect(ui.queryByRole("button", { name: /Adicionar pasta/ })).toBeNull();
+    // one place to act, and the folder row names the file instead of a flat "Em dia"
+    expect(ui.getAllByRole("button", { name: /Comparar versões/ })).toHaveLength(1);
+    expect(ui.getByText("Duas versões de a.docx")).toBeTruthy();
     fireEvent.click(ui.getByRole("button", { name: "Comparar versões" }));
     expect(a.go).toHaveBeenCalledWith("pending");
   });
@@ -85,5 +88,18 @@ describe("headline and action agree", () => {
     expect(ui.getByRole("heading", { name: "Esperando a central aprovar este computador." })).toBeTruthy();
     expect(ui.queryByRole("button", { name: "Colar convite" })).toBeNull();
     expect(ui.container.querySelector("#convite")).toBeNull();
+  });
+});
+
+describe("conflict choices", () => {
+  it("say what happens to each version before the click", async () => {
+    const { Conflicts } = await import("./Conflicts");
+    const all: FolderConflicts[] = [{ folderId: "f", label: "Contratos", truncated: false, conflicts: [{ conflictPath: "Contrato Silva.sync-conflict-x.docx", originalPath: "Contrato Silva.docx", deviceShortId: "WINCASA", when: "2026-11-30T10:00:00Z", conflictSize: 2048, originalSize: 1024 }] }];
+    const ui = render(<Conflicts all={all} overview={ov({ devices: [peer] })} onChange={() => {}} />);
+    const keepBoth = await ui.findByRole("button", { name: "Manter as duas" });
+    expect(keepBoth.getAttribute("aria-describedby")).toBeTruthy();
+    expect(ui.getByText(/A cópia de PC-de-Casa \(2 KB\) vai para o histórico de versões da pasta\./)).toBeTruthy();
+    expect(ui.getByText(/A versão atual \(1 KB\) vai para o histórico de versões da pasta\./)).toBeTruthy();
+    expect(ui.getByText(/fica ao lado de “Contrato Silva\.docx”, com “\(conflito …\)” no nome\. Nada vai para o histórico\./)).toBeTruthy();
   });
 });

@@ -7,7 +7,7 @@ import { idGroups, looksLikeId, pairingStage, type PairingStage } from "../lib/p
 import { shortId } from "../lib/format";
 import { motionTokens } from "../lib/motion-tokens";
 import { useToast } from "./Toasts";
-import { IconCopy, IconPlus } from "./ui";
+import { IconCopy, IconPlus, Tabs } from "./ui";
 import { JoinInvite } from "./Invite";
 
 function CopyId({ id, label = "Copiar o ID deste computador" }: { id: string; label?: string }) {
@@ -155,6 +155,7 @@ const ORDER: PairingStage[] = ["start", "waitingOther", "noFolders", "done"];
  * until both computers are connected and share at least one folder.
  */
 export function ConnectGuide({ overview, onChanged, onAddFolder, go }: { overview: Overview; onChanged: () => void; onAddFolder: () => void; go: (v: View) => void }) {
+  const [path, setPath] = useState<"pair" | "invite">("pair");
   const stage = pairingStage(overview);
   if (stage === "done" || stage === "offline") return null;
   // approveHere sits at the same point as waitingOther (step 3).
@@ -169,6 +170,27 @@ export function ConnectGuide({ overview, onChanged, onAddFolder, go }: { overvie
           <p className="sub">Você faz isso uma vez. Depois, tudo sincroniza sozinho sempre que os dois estiverem ligados.</p>
         </div>
       </div>
+      {/* Two ways in, both visible from the start: pairing my own computers, or an office invite. */}
+      {stage === "start" && (
+        <div className="guide-paths">
+          <Tabs
+            label="Como você vai começar"
+            items={[
+              { id: "pair" as const, label: "Conectar meus computadores" },
+              { id: "invite" as const, label: "Recebi um convite" },
+            ]}
+            value={path}
+            onChange={setPath}
+            layoutId="guide-path"
+          />
+        </div>
+      )}
+      {stage === "start" && path === "invite" ? (
+        <div className="invite-body">
+          <p className="sub">Cole o convite que a central do escritório enviou. Depois de enviar, quem cuida da central confere este computador e aprova a entrada.</p>
+          <JoinInvite onJoined={onChanged} />
+        </div>
+      ) : (
       <ol className="steps-guide">
         <Step n={1} state="done" title="Abra o TwinFolders nos dois computadores" />
         <Step n={2} state={s(0)} title="Cole aqui o ID do outro computador">
@@ -181,10 +203,6 @@ export function ConnectGuide({ overview, onChanged, onAddFolder, go }: { overvie
             <IdBlocks id={overview.myId} />
             <CopyId id={overview.myId} />
           </div>
-          <details className="trouble">
-            <summary>Recebeu um convite da central do escritório?</summary>
-            <JoinInvite onJoined={onChanged} />
-          </details>
         </Step>
         <Step n={3} state={s(1)} title={stage === "approveHere" ? "Aprove o pedido aqui" : "Aprove o pedido no outro computador"}>
           {stage === "approveHere" ? (
@@ -218,6 +236,7 @@ export function ConnectGuide({ overview, onChanged, onAddFolder, go }: { overvie
           <button className="btn btn-primary" onClick={onAddFolder}><IconPlus /> Adicionar pasta</button>
         </Step>
       </ol>
+      )}
     </section>
   );
 }
