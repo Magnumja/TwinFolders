@@ -6,7 +6,7 @@ const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: async () => true }));
 
-const { DeviceGrid, RoleContext, ShareEditor } = await import("./Team");
+const { DeviceGrid, RoleContext, RolePicker, ShareEditor } = await import("./Team");
 
 const dev = (id: string, name: string, connected = true): DeviceView => ({ id, name, connected, paused: false, address: "tcp://100.64.0.2:22001", lastSeen: "2026-11-22T10:00:00Z", inRate: 0, outRate: 0 });
 const devices = [dev("A", "note-1"), dev("B", "note-2", false), dev("C", "pc-recepcao")];
@@ -66,5 +66,20 @@ describe("DeviceGrid", () => {
     expect(ui.queryByRole("menuitem", { name: "Abrir terminal" })).toBeNull();
     expect(ui.queryByRole("menuitem", { name: "Ver a tela" })).toBeNull();
     expect(ui.queryByRole("menuitem", { name: "Desconectar" })).toBeNull();
+  });
+});
+
+describe("RolePicker", () => {
+  it("explains the effect and only changes the role after confirming", () => {
+    const onChange = vi.fn();
+    const ui = render(<RolePicker role="member" onChange={onChange} hubName="MacBook da Central" />);
+    fireEvent.click(ui.getByLabelText(/Central do escritório/));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(ui.getByText(/deixa de estar ligado à central \(MacBook da Central\)/)).toBeTruthy();
+    fireEvent.click(ui.getByRole("button", { name: "Cancelar" }));
+    expect(ui.queryByText(/O que muda/)).toBeNull();
+    fireEvent.click(ui.getByLabelText(/Central do escritório/));
+    fireEvent.click(ui.getByRole("button", { name: "Trocar para Central do escritório" }));
+    expect(onChange).toHaveBeenCalledWith("hub");
   });
 });

@@ -130,6 +130,15 @@ Valores de referência: tarefa `\TwinFolders\Syncthing` (gatilho: logon do usuá
 - ☐ `remote-desktop-windows.ps1 -Undo` desliga e Ver a tela passa a falhar.
 - ☐ "Tela remota aberta" aparece em Atividade → Ações neste computador.
 
+## Computador do time na 0.1.1 — NÃO VERIFICADO
+
+- ☐ Papel "Computador do time" sem computadores: "Colar convite" põe o cursor no campo do convite (na Visão geral e em Computadores).
+- ☐ Depois de enviar o convite: "Esperando a central aprovar este computador.", com o nome da central; nada pede para colar de novo.
+- ☐ A lateral avisa que a central vê a atividade das pastas sincronizadas; na janela estreita, o escudo abre o mesmo aviso.
+- ☐ Pendências não oferece "Aprovar" para pedidos de outros computadores e diz que só a central aprova.
+- ☐ O menu ⋯ de um computador e o detalhe dele não mostram "Ver a tela" nem "Abrir terminal".
+- ☐ Pasta oferecida pela central: "Escolher onde guardar…" pergunta o local antes de aceitar.
+
 ## 7. Resultados
 
 | Passo | Resultado | Observações |
@@ -143,3 +152,4 @@ Valores de referência: tarefa `\TwinFolders\Syncthing` (gatilho: logon do usuá
 | 6. Desinstalar (home e pastas preservados) | NÃO VERIFICADO | |
 | Conflitos e versionamento (Fatia 5) | NÃO VERIFICADO | |
 | SSH via Tailscale (Fatia 6) | NÃO VERIFICADO | |
+| Computador do time na 0.1.1 | NÃO VERIFICADO | |

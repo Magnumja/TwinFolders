@@ -199,11 +199,11 @@ function peerOnline(d: DeviceView): { tone: "ok" | "wait" | "muted"; text: strin
   return { tone: "wait", text: `Visto ${relativeTime(d.lastSeen)}` };
 }
 
-export function LinkCard({ overview, profile }: { overview: Overview; profile: Profile | null }) {
+export function LinkCard({ overview, profile, conflicts = 0 }: { overview: Overview; profile: Profile | null; conflicts?: number }) {
   const role = useRole();
   const state = linkState(overview.devices);
   // Connection and folder state, told apart: "connected" never implies "up to date".
-  const summary = linkSummary(overview, role);
+  const summary = linkSummary(overview, role, conflicts);
   const os = osLabel(profile?.os ?? "");
   return (
     <section className={`panel link-card link-${state}`}>
@@ -550,7 +550,7 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
       ) : role === "hub" && overview.devices.length === 0 ? null : (
         <ConnectGuide overview={overview} onChanged={actions.refresh} onAddFolder={actions.add} go={actions.go} />
       )}
-      {overview.devices.length > 0 && (team ? <TeamStrip devices={overview.devices} onManage={() => actions.go("computers")} /> : <LinkCard overview={overview} profile={profile} />)}
+      {overview.devices.length > 0 && (team ? <TeamStrip devices={overview.devices} onManage={() => actions.go("computers")} /> : <LinkCard overview={overview} profile={profile} conflicts={n} />)}
       {overview.folders.length > 0 && <div className="split">
         <FoldersTable folders={overview.folders} actions={actions} limit={6} compact devices={overview.devices} />
         <div className="side">

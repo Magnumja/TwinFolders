@@ -29,7 +29,7 @@ export function folderState(folders: FolderView[]): FolderState {
 }
 
 /** One honest sentence about the link: connection and folders, separately. */
-export function linkSummary(o: Overview, role: Role = "personal"): string {
+export function linkSummary(o: Overview, role: Role = "personal", conflicts = 0): string {
   const other = others(o.devices.length, role);
   if (o.devices.length === 0) return "Nenhum outro computador pareado ainda.";
   const live = o.devices.filter((d) => d.connected && !d.paused);
@@ -38,6 +38,10 @@ export function linkSummary(o: Overview, role: Role = "personal"): string {
   }
   const moving = live.some((d) => d.inRate >= 1 || d.outRate >= 1);
   const paused = o.folders.filter((f) => f.health.kind === "paused").length;
+  // A file with two versions is not "em dia", even when the folder itself is synced.
+  if (conflicts > 0 && folderState(o.folders) !== "error") {
+    return conflicts === 1 ? "Conectados. Um arquivo tem duas versões esperando sua escolha." : `Conectados. ${conflicts} arquivos têm duas versões esperando sua escolha.`;
+  }
   switch (folderState(o.folders)) {
     case "none":
       return "Conectados. Falta escolher uma pasta para sincronizar.";

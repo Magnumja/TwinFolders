@@ -134,6 +134,16 @@ Valores de referência: label `dev.twinfolders.syncthing`; plist `~/Library/Laun
 - ☐ `remote-desktop-windows.ps1 -Undo` desliga e Ver a tela passa a falhar.
 - ☐ "Tela remota aberta" aparece em Atividade → Ações neste computador.
 
+## Interface da 0.1.1 (central e uso pessoal) — NÃO VERIFICADO
+
+- ☐ Central sem computadores: a Visão geral diz "Convide o primeiro computador do time." e o botão abre o convite, com "Pelo ID" como alternativa.
+- ☐ Com um conflito: título, botão "Comparar versões" e card lateral dizem o mesmo, e o clique leva à comparação das versões.
+- ☐ Pasta em dia aqui com um computador offline: a linha mostra "Em dia aqui" e qual computador recebe depois.
+- ☐ Pedido com convite em Pendências mostra quais pastas o computador vai receber.
+- ☐ Preferências: escolher outro papel mostra "O que muda" e só troca depois de "Trocar para…".
+- ☐ Janela mínima (760×520): os ícones da lateral mostram o nome no hover e no foco do teclado; os atalhos 1–6, N e R não agem com um diálogo aberto.
+- ☐ Atividade: sair e voltar mantém busca, filtros e posição na lista.
+
 ## 7. Resultados
 
 | Passo | Resultado | Observações |
@@ -147,3 +157,4 @@ Valores de referência: label `dev.twinfolders.syncthing`; plist `~/Library/Laun
 | 6. Desinstalar (home e pastas preservados) | NÃO VERIFICADO | |
 | Conflitos e versionamento (Fatia 5) | NÃO VERIFICADO | |
 | SSH via Tailscale (Fatia 6) | NÃO VERIFICADO | |
+| Interface da 0.1.1 | NÃO VERIFICADO | |

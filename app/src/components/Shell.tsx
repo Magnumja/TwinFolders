@@ -176,6 +176,7 @@ export function Topbar({ view, onRefresh }: { view: View; onRefresh: () => Promi
 }
 
 export function Preferences({ role, onRole, onClose }: { role: Role; onRole: (r: Role) => void; onClose: () => void }) {
+  const { ws } = useWorkspace();
   const [autostart, setAutostart] = useState<boolean | null>(null);
   useEffect(() => {
     isEnabled().then(setAutostart).catch(() => setAutostart(null));
@@ -199,7 +200,7 @@ export function Preferences({ role, onRole, onClose }: { role: Role; onRole: (r:
           </span>
           <input type="checkbox" className="switch" checked={!!autostart} disabled={autostart === null} onChange={toggle} />
         </label>
-        <RolePicker role={role} onChange={onRole} />
+        <RolePicker role={role} onChange={onRole} hubName={ws.hubName} />
         <SecurityChecklist />
         <div className="actions">
           <button className="btn" onClick={onClose}>Fechar</button>

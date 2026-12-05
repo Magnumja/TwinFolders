@@ -228,19 +228,55 @@ export function IdChip({ id }: { id: string }) {
 }
 
 /** Preferences: how this computer is used. */
-export function RolePicker({ role, onChange }: { role: Role; onChange: (r: Role) => void }) {
+/** What switching to each role does in practice (main.rs set_role + the role rules). */
+const ROLE_EFFECT: Record<Role, string> = {
+  personal: "Este computador volta a conectar só os seus próprios computadores. Convites e acompanhamento do escritório deixam de aparecer.",
+  hub: "Este computador passa a convidar computadores do time e a acompanhar a atividade e a segurança deles.",
+  member: "Pensado para o computador de um funcionário: ele fala só com a central, não aprova outros computadores e não abre a tela nem o terminal de ninguém. O normal é entrar pelo convite que a central envia.",
+};
+
+export function RolePicker({ role, onChange, hubName }: { role: Role; onChange: (r: Role) => void; hubName?: string }) {
+  // Picking only previews the change; nothing is saved until it is confirmed.
+  const [next, setNext] = useState<Role | null>(null);
+  const shown = next ?? role;
   return (
     <fieldset className="role-picker">
       <legend><strong>Como você usa este computador</strong></legend>
       {(Object.keys(ROLE_LABEL) as Role[]).map((r) => (
-        <label key={r} className={r === role ? "pick on" : "pick"}>
-          <input type="radio" name="role" checked={r === role} onChange={() => onChange(r)} />
+        <label key={r} className={r === shown ? "pick on" : "pick"}>
+          <input type="radio" name="role" checked={r === shown} onChange={() => setNext(r === role ? null : r)} />
           <span className="grow">
             <strong>{ROLE_LABEL[r].title}</strong>
             <span className="muted small block">{ROLE_LABEL[r].text}</span>
           </span>
         </label>
       ))}
+      {next && (
+        <div className="role-confirm" role="group" aria-label="Confirmar troca de papel">
+          <p>
+            <strong>O que muda:</strong> {ROLE_EFFECT[next]}
+          </p>
+          {role === "member" && (
+            <p>Este computador deixa de estar ligado à central{hubName ? ` (${hubName})` : ""}, e um convite ainda pendente é descartado.</p>
+          )}
+          <p className="muted small">Computadores e pastas já conectados continuam como estão.</p>
+          <div className="actions start">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                onChange(next);
+                setNext(null);
+              }}
+            >
+              Trocar para {ROLE_LABEL[next].title}
+            </button>
+            <button type="button" className="btn" onClick={() => setNext(null)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
     </fieldset>
   );
 }

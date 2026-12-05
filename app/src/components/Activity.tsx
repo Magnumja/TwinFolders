@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
@@ -16,6 +16,7 @@ const LIMIT = 2000;
 // question being asked (filters, search, tab).
 let savedFilter: ActivityFilter = { who: "all", folder: "all", period: "week", query: "" };
 let savedTab: "files" | "log" = "files";
+let savedScroll = 0;
 
 function time(iso: string) {
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -28,6 +29,22 @@ function FileActivity({ overview }: { overview: Overview }) {
   useEffect(() => {
     savedFilter = f;
   }, [f]);
+  // Coming back also returns to the same place in the list, once it has loaded.
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (list === null || restored.current) return;
+    restored.current = true;
+    const main = document.querySelector("main");
+    if (main && savedScroll > 0) main.scrollTop = savedScroll;
+  }, [list]);
+  useEffect(() => {
+    const main = document.querySelector("main");
+    const keep = () => {
+      savedScroll = main?.scrollTop ?? 0;
+    };
+    main?.addEventListener("scroll", keep, { passive: true });
+    return () => main?.removeEventListener("scroll", keep);
+  }, []);
   const m = useSafeMotion(motionTokens.distance.xs);
   const load = useCallback(async () => {
     try {

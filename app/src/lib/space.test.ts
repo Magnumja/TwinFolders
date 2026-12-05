@@ -48,6 +48,12 @@ describe("connection is not synchronization", () => {
     expect(linkSummary(ov({ devices: [dev({ outRate: 500 })], folders: [folder({})] }))).toBe("Conectados. Trocando arquivos agora.");
   });
 
+  it("does not call a link 'em dia' while a file waits for a choice", () => {
+    const ok = ov({ devices: [on], folders: [folder({})] });
+    expect(linkSummary(ok, "personal", 1)).toBe("Conectados. Um arquivo tem duas versões esperando sua escolha.");
+    expect(linkSummary(ok, "personal", 3)).toBe("Conectados. 3 arquivos têm duas versões esperando sua escolha.");
+  });
+
   it("puts a pending decision ahead of a routine 'em dia'", () => {
     const pend = ov({
       devices: [on],
