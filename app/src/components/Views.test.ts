@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkState } from "./Views";
+import { linkState } from "./LinkCard";
 import type { DeviceView } from "../types";
 
 const dev = (p: Partial<DeviceView>): DeviceView => ({

@@ -9,7 +9,7 @@ import { relativeTime } from "../lib/format";
 import { Modal } from "./Modal";
 import { useToast } from "./Toasts";
 
-const onWindows = typeof navigator !== "undefined" && navigator.userAgent.includes("Windows");
+import { ON_WINDOWS as onWindows } from "../lib/platform";
 
 /**
  * One notebook, up close: the documents it shares (each openable, since the

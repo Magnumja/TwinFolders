@@ -119,3 +119,44 @@ export function teamLine(devices: DeviceView[]): string {
 export function validSelection(selected: string[], devices: DeviceView[]): boolean {
   return selected.length > 0 && new Set(selected).size === selected.length && selected.every((id) => devices.some((d) => d.id === id));
 }
+
+export type PeerTone = "ok" | "busy" | "wait" | "muted";
+/** One computer's answer to "does it have the latest version of this folder?" */
+export interface PeerStatus {
+  name: string;
+  tone: PeerTone;
+  /** Short state, e.g. "Tem a versão mais recente". */
+  title: string;
+  /** What it means or what to do. */
+  detail: string;
+  /** True only when it confirmed the latest version (connected and at 100%). */
+  current: boolean;
+}
+
+/**
+ * Per-computer state of a folder, from the same evidence as folderReach:
+ * only a connected computer at 100% is current; offline and unknown are said
+ * as such, with the last thing known about them.
+ */
+export function peerStatus(p: PeerProgress, device: DeviceView | undefined, seen: (iso: string) => string): PeerStatus {
+  const name = p.name || deviceName(device, p.deviceId);
+  if (!p.connected) {
+    const last = device?.lastSeen ? `Visto ${seen(device.lastSeen)}. ` : "";
+    const had = p.completion !== null && p.completion < 100 ? `Da última vez, tinha ${Math.floor(p.completion)}%. ` : "";
+    return { name, tone: "wait", title: "Sem confirmação (desligado ou sem rede)", detail: `${last}${had}A troca retoma quando ele estiver ligado, acordado e conectado.`, current: false };
+  }
+  if (!p.accepted) return { name, tone: "wait", title: "Ainda não aceitou a pasta", detail: "Abra Pendências nesse computador para aceitá-la.", current: false };
+  if (p.completion === null) return { name, tone: "muted", title: "Sem informação", detail: "Ele está conectado, mas ainda não informou o que tem. Confira de novo em instantes.", current: false };
+  if (p.completion < 100) return { name, tone: "busy", title: `Recebendo: ${Math.floor(p.completion)}%`, detail: "Espere chegar a 100% antes de abrir os arquivos lá.", current: false };
+  return { name, tone: "ok", title: "Tem a versão mais recente", detail: "Pode abrir e continuar lá.", current: true };
+}
+
+/** The one-line answer at the top of the folder's reach panel. */
+export function reachAnswer(statuses: PeerStatus[]): string {
+  if (statuses.length === 0) return "Esta pasta ainda não é compartilhada com outro computador.";
+  const current = statuses.filter((s) => s.current).map((s) => s.name);
+  const not = statuses.filter((s) => !s.current).map((s) => s.name);
+  if (not.length === 0) return statuses.length === 1 ? `Pode continuar em ${current[0]}.` : "Pode continuar em qualquer um deles.";
+  if (current.length === 0) return `Ainda não dá para continuar em ${namesList(not)}.`;
+  return `Pode continuar em ${namesList(current)}; em ${namesList(not)}, ainda não.`;
+}

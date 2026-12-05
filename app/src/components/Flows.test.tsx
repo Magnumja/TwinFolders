@@ -103,3 +103,17 @@ describe("conflict choices", () => {
     expect(ui.getByText(/fica ao lado de “Contrato Silva\.docx”, com “\(conflito …\)” no nome\. Nada vai para o histórico\./)).toBeTruthy();
   });
 });
+
+describe("já chegou?", () => {
+  it("the reach line opens every computer's state, with the answer first", async () => {
+    const off = { ...peer, connected: false, lastSeen: "2026-11-30T08:00:00Z" };
+    const f: FolderView = { ...folder, label: "Contratos", peers: [{ deviceId: off.id, name: off.name, connected: false, completion: 100, accepted: true }] };
+    const ui = inRole("personal", { role: "personal" }, <OverviewView overview={ov({ devices: [off], folders: [f] })} profile={{ user: "ana", os: "macos", version: "0" }} conflicts={[]} actions={actions()} />);
+    fireEvent.click(ui.getByRole("button", { name: /Ver “Contratos” em cada computador/ }));
+    const dialog = await ui.findByRole("dialog", { name: "“Contratos” em cada computador" });
+    expect(dialog.textContent).toContain("Ainda não dá para continuar em PC-de-Casa.");
+    expect(dialog.textContent).toContain("Sem confirmação (desligado ou sem rede)");
+    expect(dialog.textContent).toContain("Em dia");
+  });
+});
+

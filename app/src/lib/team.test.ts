@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceView, FolderView, Overview } from "../types";
-import { behindComputers, folderReach, foldersByDevice, namesList, others, reachText, sharedWith, teamLine, validSelection } from "./team";
+import { behindComputers, folderReach, foldersByDevice, namesList, others, peerStatus, reachAnswer, reachText, sharedWith, teamLine, validSelection } from "./team";
 
 const dev = (id: string, name: string, connected = true): DeviceView => ({ id, name, connected, paused: false, address: "", lastSeen: null, inRate: 0, outRate: 0 });
 const folder = (id: string, peers: string[]): FolderView =>
@@ -77,5 +77,31 @@ describe("folder reach", () => {
     } as unknown as Overview;
     expect(behindComputers(o)).toEqual([{ name: "pc", why: "offline" }]);
     expect(namesList(["a", "b", "c", "d"])).toBe("a, b e mais 2");
+  });
+});
+
+describe("folder reach, per computer", () => {
+  const seen = () => "há 2 horas";
+  const pc = { id: "W", name: "PC-de-Casa", connected: false, paused: false, address: "", lastSeen: "2026-12-01T10:00:00Z", inRate: 0, outRate: 0 };
+  const p = (connected: boolean, completion: number | null, accepted = true) => ({ deviceId: "W", name: "PC-de-Casa", connected, completion, accepted });
+
+  it("only calls a connected computer at 100% current, and says what is known about the others", () => {
+    expect(peerStatus(p(true, 100), pc, seen)).toMatchObject({ title: "Tem a versão mais recente", current: true, tone: "ok" });
+    expect(peerStatus(p(true, 62.7), pc, seen)).toMatchObject({ title: "Recebendo: 62%", current: false });
+    expect(peerStatus(p(false, 80), pc, seen)).toMatchObject({ title: "Sem confirmação (desligado ou sem rede)", current: false });
+    expect(peerStatus(p(false, 80), pc, seen).detail).toBe("Visto há 2 horas. Da última vez, tinha 80%. A troca retoma quando ele estiver ligado, acordado e conectado.");
+    // offline at 100% is still not confirmed
+    expect(peerStatus(p(false, 100), pc, seen).current).toBe(false);
+    expect(peerStatus(p(true, null, false), pc, seen).title).toBe("Ainda não aceitou a pasta");
+    expect(peerStatus(p(true, null), pc, seen).title).toBe("Sem informação");
+  });
+
+  it("answers 'can I continue there?' in one line", () => {
+    const ok = peerStatus(p(true, 100), pc, seen);
+    const off = { ...peerStatus(p(false, 100), pc, seen), name: "Notebook" };
+    expect(reachAnswer([])).toBe("Esta pasta ainda não é compartilhada com outro computador.");
+    expect(reachAnswer([ok])).toBe("Pode continuar em PC-de-Casa.");
+    expect(reachAnswer([off])).toBe("Ainda não dá para continuar em Notebook.");
+    expect(reachAnswer([ok, off])).toBe("Pode continuar em PC-de-Casa; em Notebook, ainda não.");
   });
 });

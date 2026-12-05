@@ -6,7 +6,7 @@ import type { Overview, Profile, View } from "../types";
 import { displayName, initial } from "../lib/space";
 import { springs } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
-import { linkState } from "./Views";
+import { linkState } from "./LinkCard";
 import { Modal } from "./Modal";
 import { IconFolder, IconGear, IconGrid, IconHelp, IconInbox, IconMonitor, IconPulse, IconRefresh, IconShield, SwapText } from "./ui";
 import type { Role } from "../types";

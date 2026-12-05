@@ -383,7 +383,14 @@ button.folder-icon:hover { border-color: currentColor; }
 .transfer-numbers { margin-top: 10px; }
 .id-line { padding: 14px 20px 0; word-break: break-all; }
 .select-all { user-select: all; color: var(--text); }
-.state-ok { color: var(--ok); } .state-wait { color: var(--wait); } .state-muted { color: var(--muted); }
+.state-ok { color: var(--ok); } .state-wait { color: var(--wait); } .state-muted { color: var(--muted); } .state-busy { color: var(--busy); }
+/* "Já chegou?" panel: one row per computer */
+.reach { display: flex; flex-direction: column; gap: 12px; }
+.reach-answer { margin: 0; font-weight: 600; font-size: 15px; text-wrap: pretty; }
+.reach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.reach-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--hair); background: var(--raised); min-width: 0; }
+.reach-row .dot { margin-top: 6px; flex: none; }
+.status-reach.inline-link { text-align: left; font: inherit; font-size: inherit; }
 
 /* ---------- guide: connecting the two computers ---------- */
 .guide { padding-bottom: 6px; }
