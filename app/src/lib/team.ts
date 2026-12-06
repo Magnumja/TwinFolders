@@ -160,3 +160,38 @@ export function reachAnswer(statuses: PeerStatus[]): string {
   if (current.length === 0) return `Ainda não dá para continuar em ${namesList(not)}.`;
   return `Pode continuar em ${namesList(current)}; em ${namesList(not)}, ainda não.`;
 }
+
+/** A folder that just finished arriving on some computers. */
+export interface Arrival {
+  folderId: string;
+  label: string;
+  names: string[];
+}
+
+/**
+ * Between two snapshots: computers that now have the latest version of a
+ * folder (connected, accepted, 100%) after a known number below 100. Unknown
+ * before, or the first snapshot, never counts: only a change seen happening.
+ */
+export function arrivals(prev: FolderView[], next: FolderView[]): Arrival[] {
+  const before = new Map(prev.map((f) => [f.id, new Map(f.peers.map((p) => [p.deviceId, p.completion]))]));
+  const out: Arrival[] = [];
+  for (const f of next) {
+    const was = before.get(f.id);
+    if (!was || f.health.kind === "paused") continue;
+    const names = f.peers
+      .filter((p) => p.connected && p.accepted && p.completion === 100)
+      .filter((p) => {
+        const c = was.get(p.deviceId);
+        return typeof c === "number" && c < 100;
+      })
+      .map((p) => p.name || shortId(p.deviceId));
+    if (names.length) out.push({ folderId: f.id, label: f.label, names });
+  }
+  return out;
+}
+
+/** "“Contratos” chegou em PC-de-Casa: pode continuar lá." */
+export function arrivalText(a: Arrival): string {
+  return `“${a.label}” chegou em ${namesList(a.names)}: pode continuar ${a.names.length === 1 ? "lá" : "neles"}.`;
+}

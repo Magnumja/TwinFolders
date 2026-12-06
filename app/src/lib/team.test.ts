@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceView, FolderView, Overview } from "../types";
-import { behindComputers, folderReach, foldersByDevice, namesList, others, peerStatus, reachAnswer, reachText, sharedWith, teamLine, validSelection } from "./team";
+import { arrivals, arrivalText, behindComputers, folderReach, foldersByDevice, namesList, others, peerStatus, reachAnswer, reachText, sharedWith, teamLine, validSelection } from "./team";
 
 const dev = (id: string, name: string, connected = true): DeviceView => ({ id, name, connected, paused: false, address: "", lastSeen: null, inRate: 0, outRate: 0 });
 const folder = (id: string, peers: string[]): FolderView =>
@@ -103,5 +103,29 @@ describe("folder reach, per computer", () => {
     expect(reachAnswer([ok])).toBe("Pode continuar em PC-de-Casa.");
     expect(reachAnswer([off])).toBe("Ainda não dá para continuar em Notebook.");
     expect(reachAnswer([ok, off])).toBe("Pode continuar em PC-de-Casa; em Notebook, ainda não.");
+  });
+});
+
+describe("arrivals", () => {
+  const f = (peers: FolderView["peers"], health: FolderView["health"] = { kind: "upToDate" }): FolderView => ({ id: "c", label: "Contratos", path: "/c", health, needBytes: 0, globalBytes: 1, lastSync: null, peers });
+  const p = (name: string, completion: number | null, connected = true, accepted = true) => ({ deviceId: `${name.toUpperCase()}-AAAAAAA`, name, connected, completion, accepted });
+
+  it("says a folder arrived when a computer goes from a number below 100 to 100", () => {
+    const a = arrivals([f([p("PC", 62)])], [f([p("PC", 100)])]);
+    expect(a).toEqual([{ folderId: "c", label: "Contratos", names: ["PC"] }]);
+    expect(arrivalText(a[0])).toBe("“Contratos” chegou em PC: pode continuar lá.");
+    expect(arrivalText({ ...a[0], names: ["PC", "Notebook"] })).toBe("“Contratos” chegou em PC e Notebook: pode continuar neles.");
+  });
+
+  it("stays quiet without a change it saw happen", () => {
+    expect(arrivals([], [f([p("PC", 100)])])).toEqual([]); // first snapshot
+    expect(arrivals([f([p("PC", 100)])], [f([p("PC", 100)])])).toEqual([]); // already there
+    expect(arrivals([f([p("PC", null)])], [f([p("PC", 100)])])).toEqual([]); // unknown before
+    expect(arrivals([f([p("PC", 80, false)])], [f([p("PC", 100, false)])])).toEqual([]); // offline: last known, not confirmed
+    expect(arrivals([f([p("PC", 80)])], [f([p("PC", 100)], { kind: "paused" })])).toEqual([]);
+  });
+
+  it("counts a computer that comes back and catches up", () => {
+    expect(arrivals([f([p("PC", 80, false)])], [f([p("PC", 100)])])[0].names).toEqual(["PC"]);
   });
 });

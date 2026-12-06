@@ -8,7 +8,7 @@ import { totalConflicts } from "./lib/conflicts";
 import { motionTokens } from "./lib/motion-tokens";
 import { useSafeMotion } from "./hooks/useSafeMotion";
 import { AddFolder } from "./components/AddFolder";
-import { namesList } from "./lib/team";
+import { arrivals, arrivalText, namesList } from "./lib/team";
 import { IgnoreEditor } from "./components/IgnoreEditor";
 import { VersioningEditor } from "./components/VersioningEditor";
 import { Preferences, Sidebar, Topbar, VIEW_KEYS } from "./components/Shell";
@@ -144,6 +144,16 @@ function AppShell() {
   }, [refresh]);
 
   const overview = snap?.status === "ok" ? snap.overview : null;
+
+  // "Já chegou?" answered without asking: when a computer finishes
+  // receiving a folder, say so once.
+  const lastFolders = useRef<FolderView[] | null>(null);
+  useEffect(() => {
+    if (!overview) return;
+    const prev = lastFolders.current;
+    lastFolders.current = overview.folders;
+    if (prev) for (const a of arrivals(prev, overview.folders)) toast("ok", arrivalText(a));
+  }, [overview, toast]);
   const state = snap ? snap.status : "loading";
   const nConflicts = totalConflicts(conflicts);
 
