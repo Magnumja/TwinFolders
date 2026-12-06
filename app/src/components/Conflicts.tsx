@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import type { ConflictEntry, FolderConflicts, Overview, Resolution, ResolveOutcome } from "../types";
 import { authorOf, baseName, totalConflicts, versionTag } from "../lib/conflicts";
 import { formatBytes } from "../lib/format";
+import { FILE_MANAGER } from "../lib/platform";
 
 /** "1 de dezembro, 01:10"; the raw value only if the date cannot be read. */
 function when(iso: string): string {
@@ -60,8 +61,17 @@ function ConflictCard({
         tag: versionTag(),
       });
       const name = baseName(c.originalPath);
-      if (r === "keepBoth") toast("ok", `Mantidas as duas: "${baseName(out.renamedTo[0] ?? name)}" está ao lado de "${name}".`);
-      else toast("ok", `"${name}" resolvido. A outra versão está guardada no histórico (.stversions).`);
+      // The file to point at: the renamed copy (next to the original) after
+      // "Manter as duas", else the one that stayed. None if it stays deleted.
+      const shown = r === "keepBoth" ? (out.renamedTo[0] ?? c.originalPath) : r === "keepMine" && c.originalSize === null ? null : c.originalPath;
+      const reveal = shown && {
+        label: `Mostrar no ${FILE_MANAGER}`,
+        run: () => {
+          invoke("reveal_file", { folderId: folder.folderId, path: shown }).catch((e) => toast("error", `Não foi possível mostrar "${baseName(shown)}": ${e}`));
+        },
+      };
+      if (r === "keepBoth") toast("ok", `Mantidas as duas: "${baseName(out.renamedTo[0] ?? name)}" está ao lado de "${name}".`, reveal || undefined);
+      else toast("ok", `"${name}" resolvido. A outra versão está guardada no histórico (.stversions).`, reveal || undefined);
       await onResolved();
     } catch (e) {
       toast("error", `Não foi possível resolver "${baseName(c.originalPath)}": ${e}`);

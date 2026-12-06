@@ -80,7 +80,7 @@ export function installDemo(search: string) {
     pendingFolders: state === "pending" && devices[0] ? [{ folderId: "x1", offeredBy: devices[0].id, label: "Modelos de documento", time: ago(5) }] : [],
   };
 
-  const conflicts: FolderConflicts[] =
+  let conflicts: FolderConflicts[] =
     state === "conflict"
       ? [
           {
@@ -102,7 +102,7 @@ export function installDemo(search: string) {
   ];
 
   mockIPC(
-    (cmd) => {
+    (cmd, args) => {
       switch (cmd) {
         case "get_overview":
           return state === "down" ? { status: "notRunning", message: "O serviço não respondeu." } : { status: "ok", overview };
@@ -112,6 +112,11 @@ export function installDemo(search: string) {
           return role === "member" && devices[0] ? { role, hubId: devices[0].id, hubName: "MacBook da Central", ...(state === "joining" ? { joining: { code: "K7Q2-M9XD", originalName: "Notebook-Bruno" } } : {}) } : { role };
         case "list_conflicts":
           return conflicts;
+        case "resolve_conflict": {
+          conflicts = [];
+          const res = (args as { resolution?: string } | undefined)?.resolution;
+          return { archived: res === "keepBoth" ? [] : ["Contrato Silva~20261201-101500.docx"], renamedTo: res === "keepBoth" ? ["Contrato Silva (conflito 2026-12-01 10-15).docx"] : [] };
+        }
         case "get_activity":
           return activity;
         case "get_audit":

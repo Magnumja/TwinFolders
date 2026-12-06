@@ -8,6 +8,7 @@
 
 mod audit;
 mod office;
+mod reveal;
 mod security;
 
 use std::collections::BTreeSet;
@@ -1106,42 +1107,24 @@ async fn set_folder_paused(
 #[tauri::command]
 async fn reveal_folder(state: State<'_, Arc<AppState>>, folder_id: String) -> Result<(), String> {
     with_client(state.inner(), move |c| {
-        let root = folder_root(c, &folder_id)?;
-        // Absolute + canonical: a path can never start with '-' and be read
-        // as an option by the opener.
-        if !root.is_absolute() {
-            return Err(format!(
-                "caminho da pasta não é absoluto: {}",
-                root.display()
-            ));
-        }
-        let root = std::fs::canonicalize(&root)
-            .ok()
-            .filter(|p| p.is_dir())
-            .ok_or_else(|| format!("a pasta não existe neste computador: {}", root.display()))?;
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else if cfg!(windows) {
-            "explorer"
-        } else {
-            "xdg-open"
-        };
-        // On macOS `open` LAUNCHES a folder named like a bundle (`X.app`);
-        // for any folder with an extension, only reveal it in Finder.
-        let reveal_only = cfg!(target_os = "macos") && root.extension().is_some();
-        // The path is a single argument (no shell), so spaces and quotes
-        // in folder names are passed through untouched.
-        let mut child = std::process::Command::new(opener)
-            .args(reveal_only.then_some("-R"))
-            .arg(&root)
-            .spawn()
-            .map_err(|e| format!("não foi possível abrir a pasta: {e}"))?;
-        // Reap it so no zombie is left (explorer.exe exits 1 even on success,
-        // so the status is ignored).
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
-        Ok(())
+        let root = reveal::canonical_root(&folder_root(c, &folder_id)?)?;
+        reveal::open(&root, false)
+    })
+    .await
+}
+
+/// Shows one file of a synced folder selected in Finder / Explorer (after
+/// "Manter as duas", so both versions can be found). `path` is relative to
+/// the folder and must stay inside it.
+#[tauri::command]
+async fn reveal_file(
+    state: State<'_, Arc<AppState>>,
+    folder_id: String,
+    path: String,
+) -> Result<(), String> {
+    with_client(state.inner(), move |c| {
+        let root = reveal::canonical_root(&folder_root(c, &folder_id)?)?;
+        reveal::open(&reveal::file_inside(&root, &path)?, true)
     })
     .await
 }
@@ -1476,6 +1459,7 @@ fn main() {
             remove_folder,
             set_folder_paused,
             reveal_folder,
+            reveal_file,
             get_ignores,
             set_ignores,
             list_conflicts,

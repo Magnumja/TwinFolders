@@ -4,12 +4,14 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { DeviceView, FolderConflicts, FolderView, Overview, Role, Workspace } from "../types";
 
-const invoke = vi.fn(async (cmd: string) => {
+const invoke = vi.fn(async (cmd: string, _args?: Record<string, unknown>) => {
   if (cmd === "list_invites") return { open: [], matches: {} };
   if (cmd === "get_remote_access") return { problem: null, machines: [] };
+  if (cmd === "resolve_conflict") return { archived: [], renamedTo: ["Contrato Silva (conflito 2026-11-30).docx"] };
+  if (cmd === "reveal_file") return null;
   return [];
 });
-vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string) => invoke(cmd) }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: async () => true, open: async () => null }));
 
@@ -101,6 +103,25 @@ describe("conflict choices", () => {
     expect(ui.getByText(/A cópia de PC-de-Casa \(2 KB\) vai para o histórico de versões da pasta\./)).toBeTruthy();
     expect(ui.getByText(/A versão atual \(1 KB\) vai para o histórico de versões da pasta\./)).toBeTruthy();
     expect(ui.getByText(/fica ao lado de “Contrato Silva\.docx”, com “\(conflito …\)” no nome\. Nada vai para o histórico\./)).toBeTruthy();
+  });
+});
+
+describe("after keeping both versions", () => {
+  it("offers to show the copy in the file manager, inside its folder", async () => {
+    const { Conflicts } = await import("./Conflicts");
+    const { ToastProvider } = await import("./Toasts");
+    const all: FolderConflicts[] = [{ folderId: "f", label: "Contratos", truncated: false, conflicts: [{ conflictPath: "Contrato Silva.sync-conflict-x.docx", originalPath: "Contrato Silva.docx", deviceShortId: "WINCASA", when: "2026-11-30T10:00:00Z", conflictSize: 2048, originalSize: 1024 }] }];
+    const ui = render(
+      <ToastProvider>
+        <Conflicts all={all} overview={ov({ devices: [peer] })} onChange={() => {}} />
+      </ToastProvider>,
+    );
+    fireEvent.click(await ui.findByRole("button", { name: "Manter as duas" }));
+    const show = await ui.findByRole("button", { name: /^Mostrar no (Finder|Explorer)$/ });
+    expect(ui.getByText(/está ao lado de "Contrato Silva\.docx"/)).toBeTruthy();
+    fireEvent.click(show);
+    expect(invoke).toHaveBeenCalledWith("reveal_file", { folderId: "f", path: "Contrato Silva (conflito 2026-11-30).docx" });
+    await waitFor(() => expect(ui.queryByRole("button", { name: /^Mostrar no/ })).toBeNull());
   });
 });
 

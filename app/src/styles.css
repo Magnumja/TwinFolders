@@ -317,6 +317,7 @@ textarea.editor { font-size: 12.5px; line-height: 1.5; resize: vertical; }
 .toast-ok .toast-icon { background: var(--ok); color: var(--accent-ink); }
 .toast-error .toast-icon { background: var(--error); }
 .toast-info .toast-icon { background: var(--busy); }
+.toast-action { flex: none; padding: 5px 10px; }
 
 .sk { border-radius: 8px; background: linear-gradient(90deg, var(--raised) 0%, var(--border) 50%, var(--raised) 100%); background-size: 200% 100%; animation: shimmer 1.3s ease-in-out infinite; }
 .sk-title { width: 260px; height: 26px; }
