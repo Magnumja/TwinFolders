@@ -130,14 +130,14 @@ O TwinFolders também funciona com mais de dois computadores. Por exemplo, o Mac
 2. Na central, em **Computadores → Convidar computador**, marque as pastas que ele vai receber e clique em **Gerar convite**. Mande o texto para a pessoa (vale 24 horas, uma vez só).
    No computador do time: instale o TwinFolders, abra **Computadores**, cole o convite e clique em **Entrar no time**. Na central, o pedido aparece em Pendências marcado como **Convidado**: aprove, e as pastas escolhidas são oferecidas a ele. Pedidos **sem convite** ficam marcados para você desconfiar.
 3. Ao adicionar uma pasta, marque quais computadores a recebem. Depois, mude isso quando quiser em **⋯ → Compartilhar com…**.
-4. Em **Computadores**, a central vê cada computador: se está online, quando foi visto pela última vez, quais pastas recebe. No menu **⋯** de cada um: **Abrir terminal** e **Desconectar** (os arquivos que já estão nele ficam lá).
+4. Em **Computadores**, a central vê cada computador: se está online, quando foi visto pela última vez, quais pastas recebe. No cartão de cada um, **Acessar**; no menu **⋯**, **Desconectar** (os arquivos que já estão nele ficam lá).
 
 ![Central do escritório](docs/screenshot-team.jpg)
 
-5. Em **Atividade**, veja quem mudou o quê e quando nas pastas sincronizadas (filtre por computador, pasta e período) e, na outra aba, o que foi feito pelo app neste computador. Só as pastas sincronizadas aparecem: o resto de cada computador nunca é visto.
+5. Em **Atividade → Por pessoa**, cada computador do time aparece com um resumo em frases (em quantos arquivos e pastas mexeu), uma barra por dia mostrando em que horários trabalhou e os arquivos em que mais mexeu; **Cada mudança** mostra a lista completa, com salvamentos seguidos do mesmo arquivo juntos numa linha (filtre por computador, pasta e período) e, na outra aba, o que foi feito pelo app neste computador. Só as pastas sincronizadas aparecem: o resto de cada computador nunca é visto.
 6. Em **Preferências → Segurança deste computador**, confira o disco criptografado (FileVault/BitLocker) e o resto da lista em cada computador do time.
 
-7. No menu **⋯** de cada computador, **Ver a tela** abre a Área de Trabalho Remota de um PC Windows (precisa de Windows Pro com `scripts\remote-desktop-windows.ps1` rodado nele, e do app Windows App no Mac) ou o Compartilhamento de Tela de um Mac.
+7. **Acessar**, no cartão de cada computador, confere de verdade antes de conectar (este computador e o outro na rede do Tailscale, a porta da tela respondendo, o Windows App instalado) e diz o que falta. Funciona de qualquer lugar com internet. **Ver e usar a tela** abre a Área de Trabalho Remota de um PC Windows (precisa de Windows Pro com `scripts\remote-desktop-windows.ps1` rodado nele, e do app Windows App no Mac) ou o Compartilhamento de Tela de um Mac.
 
 Roteiro completo para instalar num escritório, com checklist e modelo de aviso ao time (LGPD): [docs/implantacao-escritorio.md](docs/implantacao-escritorio.md).
 
@@ -159,7 +159,7 @@ Para abrir um terminal no outro computador de qualquer lugar, os dois precisam d
    ```
    Cada um cria a chave da máquina (ed25519) e mostra uma linha começando com `ssh-ed25519`.
 2. Rode de novo **passando a linha do outro computador**: no Mac `./scripts/ssh-setup-mac.sh "ssh-ed25519 AAAA… pc"`; no Windows `… ssh-setup-windows.ps1 -OtherKey "ssh-ed25519 AAAA… mac"`. Isso autoriza a chave, **desliga o login por senha**, liga o Login Remoto (Mac) / OpenSSH Server (Windows) e, no Windows, libera a porta 22 **só para endereços do Tailscale**. Desfaça com `--undo` (Mac) ou `-Undo` (Windows).
-3. No app, em **Computadores → Acesso remoto (SSH)**, confira o usuário do outro computador e use **⋯ → Abrir terminal** no cartão dele.
+3. No app, em **Computadores → Acesso remoto (SSH)**, confira o usuário do outro computador e use **Acessar → Abrir terminal** no cartão dele.
 
 ## O que já funciona
 

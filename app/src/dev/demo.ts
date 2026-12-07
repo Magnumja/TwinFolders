@@ -100,6 +100,42 @@ export function installDemo(search: string) {
     { time: ago(55), folderId: "f2", folderLabel: "Financeiro", path: "Recibos/novembro.xlsx", action: "modified", kind: "file", by: peers[peers.length - 1].p },
     { time: ago(130), folderId: "f0", folderLabel: "Clientes", path: "Rascunhos/antigo.docx", action: "deleted", kind: "file", by: peers[0].p },
   ];
+  // Central: a made-up working day for two team computers (today and yesterday, never in the future).
+  if (role === "hub") {
+    const at = (daysBack: number, hhmm: string) => {
+      const d = new Date(now - daysBack * 86_400_000);
+      const [h, mi] = hhmm.split(":").map(Number);
+      d.setHours(h, mi, 0, 0);
+      return d.getTime();
+    };
+    const C = { folderId: "f1", folderLabel: "Contratos 2026" };
+    const K = { folderId: "f0", folderLabel: "Clientes" };
+    const day: [number, string, string, typeof C, string, string?][] = [
+      [0, "NOTEBRU", "09:05", K, "Silva/Procuração.pdf"],
+      [0, "NOTEBRU", "09:20", C, "Contrato Silva.docx"],
+      [0, "NOTEBRU", "09:34", C, "Contrato Silva.docx"],
+      [0, "NOTEBRU", "09:51", C, "Contrato Silva.docx"],
+      [0, "NOTEBRU", "10:12", K, "Silva/Petição inicial.docx"],
+      [0, "NOTEBRU", "10:40", K, "Silva/Petição inicial.docx"],
+      [0, "NOTEBRU", "11:02", K, "Rascunhos/rascunho velho.docx", "deleted"],
+      [0, "NOTEBRU", "14:10", K, "Silva/Petição inicial.docx"],
+      [0, "NOTEBRU", "14:45", C, "Contrato Silva.docx"],
+      [0, "NOTEBRU", "15:30", K, "Souza/Notificação extrajudicial.docx"],
+      [0, "NOTECAR", "08:40", K, "Souza/Documentos/RG.pdf"],
+      [0, "NOTECAR", "08:42", K, "Souza/Documentos/Comprovante de residência.pdf"],
+      [0, "NOTECAR", "13:15", C, "Contrato Prestação Souza.docx"],
+      [0, "NOTECAR", "13:50", C, "Contrato Prestação Souza.docx"],
+      [1, "NOTEBRU", "10:00", C, "Contrato Silva.docx"],
+      [1, "NOTEBRU", "16:20", K, "Silva/Procuração.pdf"],
+      [1, "NOTECAR", "09:30", K, "Souza/Notificação extrajudicial.docx"],
+      [1, "NOTECAR", "17:55", K, "Souza/Notificação extrajudicial.docx"],
+    ];
+    const extra = day
+      .map(([b, by, hhmm, f, path, action]) => ({ t: at(b, hhmm), by, f, path, action }))
+      .filter((x) => x.t <= now)
+      .map((x) => ({ time: new Date(x.t).toISOString(), ...x.f, path: x.path, action: x.action ?? "modified", kind: "file", by: x.by }));
+    activity.splice(0, activity.length, ...[...activity, ...extra].sort((a, b) => b.time.localeCompare(a.time)));
+  }
 
   mockIPC(
     (cmd, args) => {
@@ -141,6 +177,18 @@ export function installDemo(search: string) {
             : { open: [], matches: {} };
         case "get_remote_access":
           return { problem: null, machines: devices.map((d) => ({ deviceId: d.id, name: d.name, host: d.name.toLowerCase(), online: d.connected, os: "windows", user: "" })) };
+        case "check_remote": {
+          // Hub demo: Notebook-Bruno ready, Notebook-Carla without Remote Desktop, PC-Recepcao off.
+          const d = devices.find((x) => x.id === (args as { deviceId?: string } | undefined)?.deviceId);
+          if (!d) throw "computador não encontrado";
+          const i = devices.indexOf(d);
+          return new Promise((ok) =>
+            setTimeout(
+              () => ok({ problem: null, name: d.name, found: true, online: d.connected, os: role === "member" ? "macOS" : "windows", user: "ana", screen: d.connected ? i !== 1 : null, terminal: d.connected ? i === 0 : null, viewer: true }),
+              600,
+            ),
+          );
+        }
         case "get_setup":
           return { os: "macos", syncthing: "/opt/homebrew/bin/syncthing", packageManager: "brew", installCommand: null, tailscaleProblem: null };
         case "plugin:autostart|is_enabled":

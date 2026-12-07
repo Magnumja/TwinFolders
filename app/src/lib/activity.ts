@@ -149,3 +149,160 @@ export function deletionBursts(
   }
   return bursts.sort((a, b) => new Date(b.to).getTime() - new Date(a.to).getTime());
 }
+
+// ---------------------------------------------------------------------------
+// "Por pessoa": what each computer worked on, in plain words.
+
+const DAY = 86_400_000;
+const ms = (iso: string) => new Date(iso).getTime();
+const midnight = (t: number) => {
+  const d = new Date(t);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
+
+/** "Hoje", "Ontem" or "3 de dezembro". */
+export function dayLabel(dayStart: number, now = new Date()): string {
+  const today = midnight(now.getTime());
+  if (dayStart === today) return "Hoje";
+  if (dayStart === today - DAY) return "Ontem";
+  return new Date(dayStart).toLocaleDateString("pt-BR", { day: "numeric", month: "long" });
+}
+
+/** A stretch of work: changes no more than `gapMs` apart. */
+export interface WorkBlock {
+  from: number;
+  to: number;
+  count: number;
+}
+
+/** Splits times (any order) into work blocks, oldest first. */
+export function workBlocks(times: number[], gapMs = 60 * 60_000): WorkBlock[] {
+  const asc = [...times].sort((a, b) => a - b);
+  const out: WorkBlock[] = [];
+  for (const t of asc) {
+    const last = out[out.length - 1];
+    if (last && t - last.to <= gapMs) {
+      last.to = t;
+      last.count += 1;
+    } else out.push({ from: t, to: t, count: 1 });
+  }
+  return out;
+}
+
+export interface DayWork {
+  /** Local midnight, ms. */
+  day: number;
+  label: string;
+  count: number;
+  blocks: WorkBlock[];
+}
+
+/** One file and what happened to it in the period. */
+export interface FileWork {
+  folderId: string;
+  folderLabel: string;
+  path: string;
+  count: number;
+  /** The latest thing done to it was a deletion. */
+  deleted: boolean;
+  last: string;
+}
+
+export interface PersonDigest {
+  whoKey: string;
+  changes: number;
+  files: number;
+  folders: number;
+  deletions: number;
+  last?: string;
+  /** Newest day first. */
+  days: DayWork[];
+  /** Most worked-on files first (then most recent). */
+  worked: FileWork[];
+}
+
+/** Everything one computer ("local" or a short `by`) did in `list`. */
+export function digest(list: ActivityEntry[], whoKey: string, now = new Date()): PersonDigest {
+  const mine = list.filter((e) => (e.by ?? "local") === whoKey);
+  const files = new Map<string, FileWork>();
+  const byDay = new Map<number, number[]>();
+  const folders = new Set<string>();
+  let deletions = 0;
+  let last: string | undefined;
+  for (const e of mine) {
+    const t = ms(e.time);
+    if (!last || t > ms(last)) last = e.time;
+    if (e.action === "deleted") deletions += 1;
+    folders.add(e.folderId);
+    const d = midnight(t);
+    byDay.set(d, [...(byDay.get(d) ?? []), t]);
+    const k = `${e.folderId}\u0000${e.path}`;
+    const f = files.get(k);
+    if (!f) files.set(k, { folderId: e.folderId, folderLabel: e.folderLabel, path: e.path, count: 1, deleted: e.action === "deleted", last: e.time });
+    else {
+      f.count += 1;
+      if (t > ms(f.last)) {
+        f.last = e.time;
+        f.deleted = e.action === "deleted";
+      }
+    }
+  }
+  const days = [...byDay.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([day, ts]) => ({ day, label: dayLabel(day, now), count: ts.length, blocks: workBlocks(ts) }));
+  const worked = [...files.values()].sort((a, b) => b.count - a.count || ms(b.last) - ms(a.last));
+  return { whoKey, changes: mine.length, files: files.size, folders: folders.size, deletions, last, days, worked };
+}
+
+const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+const hm = (t: number) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+/** "Mexeu em 7 arquivos de 2 pastas (14 mudanças, 1 apagado)." */
+export function digestSentence(d: PersonDigest): string {
+  if (d.changes === 0) return "Não mexeu em nenhum arquivo das pastas sincronizadas nesse período.";
+  const extra = d.deletions > 0 ? `, ${n(d.deletions, "apagado", "apagados")}` : "";
+  return `Mexeu em ${n(d.files, "arquivo", "arquivos")} de ${n(d.folders, "pasta", "pastas")} (${n(d.changes, "mudança", "mudanças")}${extra}).`;
+}
+
+/** "das 09:12 às 11:30 e das 14:00 às 17:40" / "às 09:12" / "entre 08:00 e 19:10, em 5 períodos". */
+export function blocksSentence(blocks: WorkBlock[]): string {
+  if (blocks.length > 3) return `entre ${hm(blocks[0].from)} e ${hm(blocks[blocks.length - 1].to)}, em ${blocks.length} períodos`;
+  const parts = blocks.map((b) => (b.to - b.from < 60_000 ? `às ${hm(b.from)}` : `das ${hm(b.from)} às ${hm(b.to)}`));
+  if (parts.length <= 1) return parts.join("");
+  return `${parts.slice(0, -1).join(", ")} e ${parts[parts.length - 1]}`;
+}
+
+/** "salvou 5 vezes" / "apagou" / "mexeu 1 vez". */
+export function fileWorkText(f: FileWork): string {
+  if (f.deleted) return f.count > 1 ? `mexeu ${f.count} vezes e apagou` : "apagou";
+  return f.count === 1 ? "alterou 1 vez" : `alterou ${f.count} vezes`;
+}
+
+/** Consecutive saves of one file by one computer within `windowMs`, as one row. */
+export interface Run {
+  entry: ActivityEntry;
+  count: number;
+  /** ISO of the oldest entry in the run. */
+  from: string;
+}
+
+/** Collapses a newest-first list: "alterou Contrato.docx (5 vezes, 14:02–14:40)". */
+export function collapseRuns(list: ActivityEntry[], windowMs = 15 * 60_000): Run[] {
+  const out: Run[] = [];
+  for (const e of list) {
+    const last = out[out.length - 1];
+    const same =
+      last &&
+      last.entry.path === e.path &&
+      last.entry.folderId === e.folderId &&
+      (last.entry.by ?? "") === (e.by ?? "") &&
+      last.entry.action === e.action &&
+      ms(last.from) - ms(e.time) <= windowMs &&
+      midnight(ms(last.from)) === midnight(ms(e.time));
+    if (same) {
+      last.count += 1;
+      last.from = e.time;
+    } else out.push({ entry: e, count: 1, from: e.time });
+  }
+  return out;
+}

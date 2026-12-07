@@ -30,6 +30,7 @@ describe("ActivityView", () => {
       return [];
     });
     const ui = render(<ActivityView overview={overview} />);
+    fireEvent.click(ui.getByRole("tab", { name: "Cada mudança" }));
     expect(await ui.findByText("orcamento.xlsx")).toBeTruthy();
     expect(ui.getByText("apagou")).toBeTruthy();
     expect(ui.getByText(/1 mudança · há 5 min/)).toBeTruthy();
@@ -41,11 +42,35 @@ describe("ActivityView", () => {
   it("keeps the search when the screen is left and opened again", async () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "get_activity" ? [] : []));
     const first = render(<ActivityView overview={overview} />);
+    fireEvent.click(first.getByRole("tab", { name: "Cada mudança" }));
     fireEvent.change(await first.findByLabelText("Buscar arquivo"), { target: { value: "contrato" } });
     first.unmount();
     const again = render(<ActivityView overview={overview} />);
     expect(((await again.findByLabelText("Buscar arquivo")) as HTMLInputElement).value).toBe("contrato");
     fireEvent.change(again.getByLabelText("Buscar arquivo"), { target: { value: "" } }); // leave it clean for the next test
+  });
+
+  it("tells, per person, what they worked on and when, then opens every change", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_activity") return [
+        { time: iso(5), folderId: "proj", folderLabel: "Projetos", path: "contrato.docx", action: "modified", kind: "file", by: "NOTE1AA" },
+        { time: iso(10), folderId: "proj", folderLabel: "Projetos", path: "contrato.docx", action: "modified", kind: "file", by: "NOTE1AA" },
+        { time: iso(15), folderId: "proj", folderLabel: "Projetos", path: "velho.txt", action: "deleted", kind: "file", by: "NOTE1AA" },
+      ];
+      return [];
+    });
+    const ui = render(<ActivityView overview={overview} />);
+    fireEvent.click(ui.getByRole("tab", { name: "Por pessoa" }));
+    const card = await ui.findByRole("article", { name: "note-ana" });
+    expect(card.textContent).toContain("Mexeu em 2 arquivos de 1 pasta (3 mudanças, 1 apagado).");
+    expect(card.textContent).toContain("Online agora");
+    expect(card.textContent).toContain("alterou 2 vezes");
+    expect(card.textContent).toContain("Quando trabalhou");
+    expect(ui.getByText(/Sem mudanças nesse período: mac-ana/)).toBeTruthy();
+    expect(ui.getByText(/O que nunca aparece: a tela, sites/)).toBeTruthy();
+    fireEvent.click(ui.getByRole("button", { name: "Ver cada mudança de note-ana" }));
+    expect(await ui.findByText(/2 vezes desde/)).toBeTruthy();
+    expect(ui.getByRole("tab", { name: "Cada mudança" }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("shows the action log on its tab", async () => {

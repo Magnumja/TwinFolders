@@ -88,7 +88,7 @@ export function RemotePanel() {
       <div className="panel-head">
         <div>
           <h2>Acesso remoto (SSH)</h2>
-          <p className="sub">Configure o usuário de cada computador. O terminal abre pelo menu ⋯ do cartão dele, de qualquer lugar, pela conexão privada do Tailscale.</p>
+          <p className="sub">Configure o usuário de cada computador. O terminal abre pelo botão Acessar no cartão dele, de qualquer lugar, pela conexão privada do Tailscale.</p>
         </div>
         <button className="link-btn" onClick={load}>Verificar de novo</button>
       </div>
@@ -118,7 +118,7 @@ export function RemotePanel() {
           <li>
             Rode de novo em cada um, passando a linha do outro: no Mac com a chave do PC entre aspas; no Windows com <code>-OtherKey "…"</code>. Isso autoriza a chave, desliga o login por senha e, no Windows, libera a porta só para o Tailscale.
           </li>
-          <li>Confira aqui o usuário (o nome da sua conta no outro computador) e use <b>⋯ → Abrir terminal</b> no cartão dele.</li>
+          <li>Confira aqui o usuário (o nome da sua conta no outro computador) e use <b>Acessar → Abrir terminal</b> no cartão dele.</li>
         </ol>
       </details>
     </section>

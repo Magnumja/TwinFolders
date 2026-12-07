@@ -423,6 +423,9 @@ struct RemoteMachine {
     os: String,
     /// Account to log in as on that computer (saved, or this account's name).
     user: String,
+    /// Tailnet IPv4, for the reachability check only.
+    #[serde(skip)]
+    ip: Option<std::net::Ipv4Addr>,
 }
 
 #[derive(Serialize)]
@@ -483,6 +486,7 @@ fn remote_access(c: &SyncthingClient, app: &AppHandle) -> Result<RemoteAccess, S
                 host: peer.and_then(|p| p.host()),
                 online: peer.is_some_and(|p| p.online),
                 os: peer.map(|p| p.os.clone()).unwrap_or_default(),
+                ip: peer.and_then(|p| p.ipv4()),
                 name: d.name,
                 device_id: d.device_id,
             }
@@ -519,6 +523,96 @@ fn set_ssh_user(app: AppHandle, device_id: String, user: String) -> Result<(), S
         serde_json::to_string_pretty(&users).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())
+}
+
+/// What "Acessar" can do right now, checked for real before the click.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteCheck {
+    /// This computer's own Tailscale problem, if any.
+    problem: Option<String>,
+    name: String,
+    /// Found in the tailnet at all.
+    found: bool,
+    online: bool,
+    os: String,
+    user: String,
+    /// Remote Desktop / Screen Sharing port answered (None: not checked).
+    screen: Option<bool>,
+    /// SSH port answered (None: not checked).
+    terminal: Option<bool>,
+    /// The app that shows a Windows screen is installed here (None: not needed).
+    viewer: Option<bool>,
+}
+
+fn port_open(ip: std::net::Ipv4Addr, port: u16) -> bool {
+    let addr = std::net::SocketAddr::from((ip, port));
+    std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(2500)).is_ok()
+}
+
+/// Windows App (or the older Microsoft Remote Desktop) on a Mac.
+fn rdp_viewer_installed() -> bool {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    ["Windows App.app", "Microsoft Remote Desktop.app"]
+        .iter()
+        .any(|app| {
+            PathBuf::from("/Applications").join(app).exists()
+                || home
+                    .as_ref()
+                    .is_some_and(|h| h.join("Applications").join(app).exists())
+        })
+}
+
+/// Checks, before connecting, whether the other computer can be reached
+/// from wherever this one is: on the tailnet, online, screen and SSH ports
+/// answering over Tailscale, and the viewer app installed here.
+#[tauri::command]
+async fn check_remote(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    device_id: String,
+) -> Result<RemoteCheck, String> {
+    if state.workspace().role == Role::Member {
+        return Err(
+            "este é um computador do time: o acesso a outros computadores é feito pela central."
+                .into(),
+        );
+    }
+    with_client(state.inner(), move |c| {
+        let access = remote_access(c, &app)?;
+        let m = access
+            .machines
+            .into_iter()
+            .find(|m| m.device_id == device_id)
+            .ok_or("computador não encontrado")?;
+        let reach = |port: Option<u16>| -> Option<bool> {
+            match (m.online, m.ip, port) {
+                (true, Some(ip), Some(p)) => Some(port_open(ip, p)),
+                _ => None,
+            }
+        };
+        // Both probes at once: a closed port answers fast, a silent one waits.
+        let screen_port = tailscale::screen_port(&m.os);
+        let (screen, terminal) = std::thread::scope(|s| {
+            let a = s.spawn(|| reach(screen_port));
+            let b = s.spawn(|| reach(Some(tailscale::SSH_PORT)));
+            (a.join().unwrap_or(None), b.join().unwrap_or(None))
+        });
+        let viewer = (cfg!(target_os = "macos") && m.os.eq_ignore_ascii_case("windows"))
+            .then(rdp_viewer_installed);
+        Ok(RemoteCheck {
+            problem: access.problem,
+            found: m.host.is_some(),
+            online: m.online,
+            os: m.os,
+            user: m.user,
+            name: m.name,
+            screen,
+            terminal,
+            viewer,
+        })
+    })
+    .await
 }
 
 /// Opens the system terminal running `ssh user@host` for a paired computer.
@@ -1439,6 +1533,7 @@ fn main() {
             set_ssh_user,
             open_terminal,
             open_screen,
+            check_remote,
             approve_device,
             add_device,
             scan_folder,

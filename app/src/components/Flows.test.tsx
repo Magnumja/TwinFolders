@@ -9,6 +9,7 @@ const invoke = vi.fn(async (cmd: string, _args?: Record<string, unknown>) => {
   if (cmd === "get_remote_access") return { problem: null, machines: [] };
   if (cmd === "resolve_conflict") return { archived: [], renamedTo: ["Contrato Silva (conflito 2026-11-30).docx"] };
   if (cmd === "reveal_file") return null;
+  if (cmd === "check_remote") return { problem: null, name: "PC-de-Casa", found: true, online: true, os: "windows", user: "ana", screen: true, terminal: false, viewer: true };
   return [];
 });
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args) }));
@@ -122,6 +123,23 @@ describe("after keeping both versions", () => {
     fireEvent.click(show);
     expect(invoke).toHaveBeenCalledWith("reveal_file", { folderId: "f", path: "Contrato Silva (conflito 2026-11-30).docx" });
     await waitFor(() => expect(ui.queryByRole("button", { name: /^Mostrar no/ })).toBeNull());
+  });
+});
+
+describe("acessar de qualquer lugar", () => {
+  it("checks the PC first, then opens its screen", async () => {
+    const ui = inRole("hub", { role: "hub" }, <ComputersView overview={ov({ devices: [peer] })} actions={actions()} />);
+    fireEvent.click(ui.getByRole("button", { name: "Acessar PC-de-Casa de qualquer lugar" }));
+    const dialog = await ui.findByRole("dialog", { name: "Acessar PC-de-Casa" });
+    await waitFor(() => expect(dialog.textContent).toContain("Pronto: dá para ver e usar a tela de PC-de-Casa agora."));
+    expect(dialog.textContent).toContain("Área de Trabalho Remota respondeu");
+    fireEvent.click(ui.getByRole("button", { name: "Ver e usar a tela" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("open_screen", { deviceId: peer.id }));
+  });
+
+  it("is not offered on a team computer", () => {
+    const ui = inRole("member", { role: "member", hubName: "Central" }, <ComputersView overview={ov({ devices: [peer] })} actions={actions()} />);
+    expect(ui.queryByRole("button", { name: /^Acessar/ })).toBeNull();
   });
 });
 

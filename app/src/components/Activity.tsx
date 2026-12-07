@@ -4,11 +4,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
 import type { ActivityEntry, AuditEntry, Overview, SecurityCheck } from "../types";
-import { PERIODS, deletionBursts, filterActivity, groupByDay, nameOf, summarize, verb, whoName, type ActivityFilter } from "../lib/activity";
+import { PERIODS, collapseRuns, deletionBursts, filterActivity, groupByDay, nameOf, summarize, verb, whoName, type ActivityFilter } from "../lib/activity";
 import { relativeTime } from "../lib/format";
 import { motionTokens, springs } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
 import { Empty, IconPulse, Tabs } from "./ui";
+import { PeopleDigest } from "./People";
 
 const LIMIT = 2000;
 
@@ -16,6 +17,7 @@ const LIMIT = 2000;
 // question being asked (filters, search, tab).
 let savedFilter: ActivityFilter = { who: "all", folder: "all", period: "week", query: "" };
 let savedTab: "files" | "log" = "files";
+let savedMode: "people" | "timeline" = "people";
 let savedScroll = 0;
 
 function time(iso: string) {
@@ -26,9 +28,11 @@ function time(iso: string) {
 function FileActivity({ overview }: { overview: Overview }) {
   const [list, setList] = useState<ActivityEntry[] | null>(null);
   const [f, setF] = useState<ActivityFilter>(() => savedFilter);
+  const [mode, setMode] = useState(() => savedMode);
   useEffect(() => {
     savedFilter = f;
-  }, [f]);
+    savedMode = mode;
+  }, [f, mode]);
   // Coming back also returns to the same place in the list, once it has loaded.
   const restored = useRef(false);
   useLayoutEffect(() => {
@@ -63,6 +67,7 @@ function FileActivity({ overview }: { overview: Overview }) {
 
   const shown = useMemo(() => (list ? filterActivity(list, f) : []), [list, f]);
   const groups = useMemo(() => groupByDay(shown.slice(0, 400)), [shown]);
+  const runsOf = (items: ActivityEntry[]) => collapseRuns(items);
   // Everyone's activity in the chosen period/folder — independent of the who filter.
   const scoped = useMemo(() => (list ? filterActivity(list, { ...f, who: "all" }) : []), [list, f]);
   const tally = useMemo(() => summarize(scoped), [scoped]);
@@ -92,6 +97,46 @@ function FileActivity({ overview }: { overview: Overview }) {
         )}
       </AnimatePresence>
 
+      <div className="activity-mode">
+        <Tabs
+          label="Como ver"
+          items={[
+            { id: "people" as const, label: "Por pessoa" },
+            { id: "timeline" as const, label: "Cada mudança" },
+          ]}
+          value={mode}
+          onChange={setMode}
+          layoutId="activity-mode"
+        />
+        <Tabs label="Período" items={PERIODS} value={f.period} onChange={(period) => setF({ ...f, period })} layoutId="activity-period" />
+        <label className="select">
+          <span className="sr-only">Pasta</span>
+          <select value={f.folder} onChange={(e) => setF({ ...f, folder: e.target.value })}>
+            <option value="all">Todas as pastas</option>
+            {overview.folders.map((x) => (
+              <option key={x.id} value={x.id}>{x.label}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {mode === "people" ? (
+        list === null ? (
+          <p className="sub">Carregando…</p>
+        ) : (
+          <PeopleDigest
+            list={scoped}
+            devices={overview.devices}
+            myName={me}
+            onPick={(key) => {
+              const full = key === "local" ? "local" : overview.devices.find((d) => d.id.startsWith(key))?.id ?? key;
+              setF({ ...f, who: full, query: "" });
+              setMode("timeline");
+            }}
+          />
+        )
+      ) : (
+      <>
       <section className="panel activity-people" aria-label="Mudanças por computador">
         {who.map((w) => {
           const key = w.id === "local" ? "local" : w.id.slice(0, 7);
@@ -118,16 +163,6 @@ function FileActivity({ overview }: { overview: Overview }) {
 
       <section className="panel activity" aria-label="Mudanças nos arquivos">
         <div className="table-tools activity-tools">
-          <Tabs label="Período" items={PERIODS} value={f.period} onChange={(period) => setF({ ...f, period })} layoutId="activity-period" />
-          <label className="select">
-            <span className="sr-only">Pasta</span>
-            <select value={f.folder} onChange={(e) => setF({ ...f, folder: e.target.value })}>
-              <option value="all">Todas as pastas</option>
-              {overview.folders.map((x) => (
-                <option key={x.id} value={x.id}>{x.label}</option>
-              ))}
-            </select>
-          </label>
           <label className="search">
             <input value={f.query} onChange={(e) => setF({ ...f, query: e.target.value })} placeholder="Buscar arquivo" aria-label="Buscar arquivo" />
           </label>
@@ -148,7 +183,7 @@ function FileActivity({ overview }: { overview: Overview }) {
                 <h3 className="side-title">{g.label}</h3>
                 <ul className="activity-list">
                   <AnimatePresence initial={false}>
-                    {g.items.map((e) => (
+                    {runsOf(g.items).map(({ entry: e, count, from }) => (
                       <motion.li key={`${e.time}|${e.folderId}|${e.path}|${e.by ?? ""}|${e.action}`} layout="position" initial={m.initial} animate={m.animate} transition={springs.snappy}>
                         <span className="activity-time sub">{time(e.time)}</span>
                         <span className={e.by ? "who" : "who who-me"}>{whoName(e, overview.devices, me)}</span>
@@ -156,6 +191,7 @@ function FileActivity({ overview }: { overview: Overview }) {
                         <span className="activity-path ellipsis" title={`${e.folderLabel}/${e.path}`}>
                           <span className="sub">{e.folderLabel} / </span>
                           {e.path}
+                          {count > 1 && <span className="sub"> · {count} vezes desde {time(from)}</span>}
                         </span>
                       </motion.li>
                     ))}
@@ -166,10 +202,13 @@ function FileActivity({ overview }: { overview: Overview }) {
             {shown.length > 400 && <p className="sub activity-note">Mostrando as 400 mudanças mais recentes desse filtro.</p>}
           </div>
         )}
-        <p className="sub small activity-note">
-          Só aparecem mudanças dentro das pastas sincronizadas, registradas enquanto o TwinFolders está aberto neste computador. O resto de cada computador nunca é visto.
-        </p>
       </section>
+      </>
+      )}
+      <p className="sub small activity-scope">
+        O que aparece aqui: arquivos criados, alterados ou apagados dentro das pastas sincronizadas, registrados enquanto o TwinFolders está aberto neste computador.
+        O que nunca aparece: a tela, sites, programas abertos, mensagens e qualquer arquivo fora dessas pastas. Cada pessoa do time é avisada disso no próprio app.
+      </p>
     </>
   );
 }

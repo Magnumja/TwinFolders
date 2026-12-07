@@ -43,7 +43,7 @@ Roteiro para instalar o TwinFolders num escritório: o computador de quem coorde
 
 - [ ] Central → **Computadores**: todos aparecem como online, cada um com as pastas certas.
 - [ ] Criar um arquivo numa pasta num PC do time: ele chega na central em segundos, e **Atividade** mostra o nome do PC e o arquivo.
-- [ ] Central → ⋯ de um PC → **Ver a tela** (Windows Pro) e **Abrir terminal** (se o SSH foi ligado).
+- [ ] Central → **Acessar** no cartão de um PC: a checagem fica toda verde, e **Ver e usar a tela** (Windows Pro) e **Abrir terminal** (se o SSH foi ligado) funcionam. Repita fora do escritório (outra rede, ex.: celular roteado): o IP do Tailscale da central é o mesmo em qualquer lugar, então o `-Central` continua valendo.
 - [ ] Num PC do time, `tailscale ping` para outro PC do time **não** responde.
 - [ ] **Atividade → Ações neste computador** mostra os convites e as aprovações feitas.
 

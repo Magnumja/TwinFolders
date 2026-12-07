@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityEntry, DeviceView } from "../types";
-import { deletionBursts, filterActivity, groupByDay, lastByWho, nameOf, summarize, verb, whoName } from "./activity";
+import { blocksSentence, collapseRuns, deletionBursts, digest, digestSentence, fileWorkText, filterActivity, workBlocks, groupByDay, lastByWho, nameOf, summarize, verb, whoName } from "./activity";
 
 const now = new Date("2026-11-22T15:00:00");
 const e = (time: string, path: string, by?: string, action = "modified", folderId = "proj"): ActivityEntry => ({ time, folderId, folderLabel: folderId === "proj" ? "Projetos" : "Financeiro", path, action, kind: "file", by });
@@ -77,5 +77,42 @@ describe("summary and mass-deletion alerts", () => {
       slow.push(e(`2026-11-22T${String(8 + i).padStart(2, "0")}:00:00`, `f${i}.pdf`, "NOTE2AA", "deleted", "fin"));
     }
     expect(deletionBursts(slow)).toHaveLength(0);
+  });
+});
+
+describe("por pessoa", () => {
+  const at = (hhmm: string, path: string, by?: string, action = "modified", day = "2026-11-22") => e(`${day}T${hhmm}:00`, path, by, action);
+  const work = [
+    at("17:40", "contrato.docx", "NOTE2AA"),
+    at("17:20", "contrato.docx", "NOTE2AA"),
+    at("14:00", "peticao.docx", "NOTE2AA"),
+    at("11:30", "contrato.docx", "NOTE2AA"),
+    at("09:12", "rascunho.txt", "NOTE2AA", "deleted"),
+    at("10:00", "outro.txt", "NOTE1AA"),
+    at("16:00", "ontem.docx", "NOTE2AA", "modified", "2026-11-21"),
+  ];
+
+  it("summarizes one computer in plain words", () => {
+    const d = digest(work, "NOTE2AA", now);
+    expect(d.changes).toBe(6);
+    expect(digestSentence(d)).toBe("Mexeu em 4 arquivos de 1 pasta (6 mudanças, 1 apagado).");
+    expect(d.worked[0]).toMatchObject({ path: "contrato.docx", count: 3, deleted: false });
+    expect(fileWorkText(d.worked[0])).toBe("alterou 3 vezes");
+    expect(fileWorkText(d.worked.find((f) => f.path === "rascunho.txt")!)).toBe("apagou");
+    expect(d.days.map((x) => x.label)).toEqual(["Hoje", "Ontem"]);
+    // 09:12 · 11:30 · 14:00 · 17:20–17:40 (gaps over 1 h split blocks)
+    expect(d.days[0].blocks.map((b) => b.count)).toEqual([1, 1, 1, 2]);
+    expect(blocksSentence(d.days[0].blocks.slice(2))).toBe("às 14:00 e das 17:20 às 17:40");
+    expect(blocksSentence(d.days[0].blocks)).toBe("entre 09:12 e 17:40, em 4 períodos");
+    expect(workBlocks([0, 50 * 60_000, 3 * 3_600_000]).map((b) => b.count)).toEqual([2, 1]);
+    expect(digestSentence(digest(work, "local", now))).toMatch(/^Não mexeu/);
+  });
+
+  it("joins repeated saves of a file into one row", () => {
+    const runs = collapseRuns([at("14:40", "a.docx", "X"), at("14:30", "a.docx", "X"), at("14:20", "a.docx", "X"), at("14:10", "b.docx", "X"), at("13:00", "a.docx", "X")]);
+    expect(runs.map((r) => [r.entry.path, r.count])).toEqual([["a.docx", 3], ["b.docx", 1], ["a.docx", 1]]);
+    expect(runs[0].from).toBe("2026-11-22T14:20:00");
+    // a different computer or action never merges
+    expect(collapseRuns([at("14:40", "a.docx", "X"), at("14:39", "a.docx", "Y"), at("14:38", "a.docx", "Y", "deleted")])).toHaveLength(3);
   });
 });

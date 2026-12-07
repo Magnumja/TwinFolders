@@ -46,7 +46,25 @@ impl TsPeer {
         }
         self.ips.iter().find(|ip| ip.contains('.')).cloned()
     }
+
+    /// The first tailnet IPv4, for reachability checks (never a DNS lookup).
+    pub fn ipv4(&self) -> Option<std::net::Ipv4Addr> {
+        self.ips.iter().find_map(|ip| ip.parse().ok())
+    }
 }
+
+/// Port that answers when the other computer accepts screen access:
+/// Remote Desktop on Windows, Screen Sharing (VNC) on a Mac.
+pub fn screen_port(os: &str) -> Option<u16> {
+    match os.to_ascii_lowercase().as_str() {
+        "windows" => Some(3389),
+        "macos" => Some(5900),
+        _ => None,
+    }
+}
+
+/// SSH, for "Abrir terminal".
+pub const SSH_PORT: u16 = 22;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -415,6 +433,24 @@ mod tests {
             joined.contains("ssh magnum@pc-escritorio.tail1234.ts.net")
                 || args.ends_with(&["ssh".into(), "magnum@pc-escritorio.tail1234.ts.net".into()])
         );
+    }
+
+    #[test]
+    fn screen_port_per_os() {
+        assert_eq!(screen_port("windows"), Some(3389));
+        assert_eq!(screen_port("macOS"), Some(5900));
+        assert_eq!(screen_port("linux"), None);
+        let p = TsPeer {
+            host_name: "pc".into(),
+            dns_name: String::new(),
+            os: "windows".into(),
+            ips: vec!["fd7a:115c:a1e0::1".into(), "100.64.0.5".into()],
+            online: true,
+            user_id: 0,
+            tagged: false,
+            sharee: false,
+        };
+        assert_eq!(p.ipv4(), Some("100.64.0.5".parse().unwrap()));
     }
 
     #[test]

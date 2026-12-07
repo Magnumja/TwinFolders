@@ -667,3 +667,31 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Atividade → Por pessoa */
+.activity-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.people { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 14px; }
+.person-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.person-head { gap: 10px; align-items: center; }
+.person-avatar { width: 34px; height: 34px; border-radius: 999px; display: grid; place-items: center; flex: none; font-weight: 700; background: color-mix(in srgb, var(--accent) 16%, var(--raised)); color: var(--accent); }
+.person-name { margin: 0; font-size: 15px; }
+.person-on { color: var(--ok); }
+.person-sentence { margin: 2px 0 0; font-size: 14px; line-height: 1.45; }
+.person-latest { margin: 0; overflow-wrap: anywhere; }
+.person-card .side-title { margin: 8px 0 0; }
+.person-days, .person-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.person-days li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 2px 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--hair); }
+.person-day { font-weight: 600; font-size: 13px; grid-row: span 2; }
+.person-day-text { grid-column: 2; }
+.daybar { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.daybar-track { position: relative; height: 10px; border-radius: 999px; background: var(--raised); border: 1px solid var(--hair); overflow: hidden; }
+.daybar-block { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: var(--accent); }
+.daybar-scale { display: flex; justify-content: space-between; font-size: 10.5px; line-height: 1; }
+.person-files li { display: grid; grid-template-columns: minmax(0, 1fr) max-content 44px; gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--hair); font-size: 13px; }
+.deleted-file { text-decoration: line-through; color: var(--muted); }
+.people-quiet { margin: 0; grid-column: 1 / -1; }
+.activity-scope { margin: 0; max-width: 72ch; }
+@media (max-width: 640px) { .person-days li { grid-template-columns: 1fr; } .person-day { grid-row: auto; } .person-day-text { grid-column: 1; } }
+.device-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.device-access { padding: 5px 10px; }
+.remote-access .actions { flex-wrap: wrap; }

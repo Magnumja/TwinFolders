@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import type { DeviceView, FolderView, Overview, Role } from "../types";
 import { relativeTime, shortId } from "../lib/format";
 import { connectionKind } from "../lib/space";
+import { RemoteAccess } from "./RemoteAccess";
 import { ComputerDetail } from "./ComputerDetail";
 import { ROLE_LABEL, deviceName, foldersByDevice, teamLine, validSelection } from "../lib/team";
 import { staggerContainer, useSafeMotion } from "../hooks/useSafeMotion";
@@ -103,6 +104,7 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
   const toast = useToast();
   const m = useSafeMotion(8);
   const [detail, setDetail] = useState<DeviceView | null>(null);
+  const [access, setAccess] = useState<DeviceView | null>(null);
   const byDevice = foldersByDevice(overview);
   const remove = async (d: DeviceView) => {
     const name = deviceName(d, d.id);
@@ -120,20 +122,6 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
       onChanged();
     }
   };
-  const terminal = async (d: DeviceView) => {
-    try {
-      await invoke("open_terminal", { deviceId: d.id });
-    } catch (e) {
-      toast("error", String(e));
-    }
-  };
-  const screen = async (d: DeviceView) => {
-    try {
-      await invoke("open_screen", { deviceId: d.id });
-    } catch (e) {
-      toast("error", String(e));
-    }
-  };
   return (
     <section className="panel devices" aria-label={role === "hub" ? "Computadores do time" : "Computadores conectados"}>
       <motion.div className="device-grid" variants={staggerContainer} initial="hidden" animate="visible">
@@ -144,8 +132,7 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
             const items: MenuItem[] = [{ label: "Documentos e atividade", onSelect: () => setDetail(d) }];
             if (role !== "member") {
               items.push(
-                { label: "Ver a tela", onSelect: () => screen(d) },
-                { label: "Abrir terminal", onSelect: () => terminal(d) },
+                { label: "Acessar (tela ou terminal)", onSelect: () => setAccess(d) },
                 "separator",
                 { label: "Desconectar", onSelect: () => remove(d), danger: true },
               );
@@ -169,13 +156,21 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
                 <button type="button" className="sub device-folders" onClick={() => setDetail(d)} title="Ver documentos e atividade">
                   {folders.length === 0 ? "Nenhuma pasta compartilhada" : folders.length === 1 ? `Pasta: ${folders[0].label}` : `${folders.length} pastas: ${folders.slice(0, 3).map((f) => f.label).join(", ")}${folders.length > 3 ? "…" : ""}`}
                 </button>
-                <span className="sub small">ID {shortId(d.id)}</span>
+                <span className="device-foot">
+                  <span className="sub small">ID {shortId(d.id)}</span>
+                  {role !== "member" && (
+                    <button type="button" className="btn device-access" onClick={() => setAccess(d)} aria-label={`Acessar ${deviceName(d, d.id)} de qualquer lugar`}>
+                      <IconMonitor size={14} /> Acessar
+                    </button>
+                  )}
+                </span>
               </motion.article>
             );
           })}
         </AnimatePresence>
       </motion.div>
       <AnimatePresence>
+        {access && <RemoteAccess key={`access-${access.id}`} device={access} onClose={() => setAccess(null)} />}
         {detail && <ComputerDetail key={detail.id} overview={overview} device={detail} conn={deviceState(detail)} canRemote={role !== "member"} onClose={() => setDetail(null)} />}
       </AnimatePresence>
     </section>
