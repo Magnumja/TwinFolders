@@ -177,6 +177,13 @@ export function installDemo(search: string) {
             : { open: [], matches: {} };
         case "get_remote_access":
           return { problem: null, machines: devices.map((d) => ({ deviceId: d.id, name: d.name, host: d.name.toLowerCase(), online: d.connected, os: "windows", user: "" })) };
+        case "rename_device": {
+          const a = args as { deviceId?: string; name?: string } | undefined;
+          const d = devices.find((x) => x.id === a?.deviceId);
+          if (!d || !a?.name?.trim()) throw "escreva um nome";
+          d.name = a.name.trim();
+          return d.name;
+        }
         case "check_remote": {
           // Hub demo: Notebook-Bruno ready, Notebook-Carla without Remote Desktop, PC-Recepcao off.
           const d = devices.find((x) => x.id === (args as { deviceId?: string } | undefined)?.deviceId);

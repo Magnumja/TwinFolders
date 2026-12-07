@@ -128,6 +128,7 @@ function FileActivity({ overview }: { overview: Overview }) {
             list={scoped}
             devices={overview.devices}
             myName={me}
+            scope={`${{ today: "hoje", week: "últimos 7 dias", month: "últimos 30 dias", all: "todo o registro" }[f.period]}, ${f.folder === "all" ? "todas as pastas" : `pasta ${overview.folders.find((x) => x.id === f.folder)?.label ?? ""}`}`}
             onPick={(key) => {
               const full = key === "local" ? "local" : overview.devices.find((d) => d.id.startsWith(key))?.id ?? key;
               setF({ ...f, who: full, query: "" });

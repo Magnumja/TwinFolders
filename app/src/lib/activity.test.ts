@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityEntry, DeviceView } from "../types";
-import { blocksSentence, collapseRuns, deletionBursts, digest, digestSentence, fileWorkText, filterActivity, workBlocks, groupByDay, lastByWho, nameOf, summarize, verb, whoName } from "./activity";
+import { blocksSentence, collapseRuns, deletionBursts, digest, digestReport, digestSentence, fileWorkText, filterActivity, workBlocks, groupByDay, lastByWho, nameOf, summarize, verb, whoName } from "./activity";
 
 const now = new Date("2026-11-22T15:00:00");
 const e = (time: string, path: string, by?: string, action = "modified", folderId = "proj"): ActivityEntry => ({ time, folderId, folderLabel: folderId === "proj" ? "Projetos" : "Financeiro", path, action, kind: "file", by });
@@ -114,5 +114,23 @@ describe("por pessoa", () => {
     expect(runs[0].from).toBe("2026-11-22T14:20:00");
     // a different computer or action never merges
     expect(collapseRuns([at("14:40", "a.docx", "X"), at("14:39", "a.docx", "Y"), at("14:38", "a.docx", "Y", "deleted")])).toHaveLength(3);
+  });
+});
+
+describe("resumo para copiar", () => {
+  it("writes one block per person, quiet ones in one line", () => {
+    const list = [e("2026-11-22T14:00:00", "contrato.docx", "NOTE2AA"), e("2026-11-22T14:20:00", "contrato.docx", "NOTE2AA")];
+    const text = digestReport(
+      [
+        { name: "Bruno (estagiário)", d: digest(list, "NOTE2AA", now) },
+        { name: "mac-ana", d: digest(list, "local", now) },
+      ],
+      "hoje, todas as pastas",
+    );
+    expect(text).toContain("Atividade nas pastas sincronizadas: hoje, todas as pastas");
+    expect(text).toContain("Bruno (estagiário): Mexeu em 1 arquivo de 1 pasta (2 mudanças).");
+    expect(text).toContain("  Hoje: das 14:00 às 14:20 (2 mudanças)");
+    expect(text).toContain("  Em que mais mexeu: contrato.docx (alterou 2 vezes)");
+    expect(text).toContain("Sem mudanças: mac-ana.");
   });
 });

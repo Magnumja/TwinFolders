@@ -105,6 +105,7 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
   const m = useSafeMotion(8);
   const [detail, setDetail] = useState<DeviceView | null>(null);
   const [access, setAccess] = useState<DeviceView | null>(null);
+  const [renaming, setRenaming] = useState<DeviceView | null>(null);
   const byDevice = foldersByDevice(overview);
   const remove = async (d: DeviceView) => {
     const name = deviceName(d, d.id);
@@ -133,6 +134,7 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
             if (role !== "member") {
               items.push(
                 { label: "Acessar (tela ou terminal)", onSelect: () => setAccess(d) },
+                { label: "Dar o nome de quem usa…", onSelect: () => setRenaming(d) },
                 "separator",
                 { label: "Desconectar", onSelect: () => remove(d), danger: true },
               );
@@ -170,10 +172,55 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
         </AnimatePresence>
       </motion.div>
       <AnimatePresence>
+        {renaming && <RenameDevice key={`rename-${renaming.id}`} device={renaming} onDone={onChanged} onClose={() => setRenaming(null)} />}
         {access && <RemoteAccess key={`access-${access.id}`} device={access} onClose={() => setAccess(null)} />}
         {detail && <ComputerDetail key={detail.id} overview={overview} device={detail} conn={deviceState(detail)} canRemote={role !== "member"} onClose={() => setDetail(null)} />}
       </AnimatePresence>
     </section>
+  );
+}
+
+/** Names a team computer after the person who uses it (only on this computer). */
+function RenameDevice({ device, onDone, onClose }: { device: DeviceView; onDone: () => void; onClose: () => void }) {
+  const toast = useToast();
+  const [name, setName] = useState(device.name);
+  const [busy, setBusy] = useState(false);
+  const clean = name.trim();
+  const save = async () => {
+    if (!clean || clean === device.name) return onClose();
+    setBusy(true);
+    try {
+      const saved = await invoke<string>("rename_device", { deviceId: device.id, name: clean });
+      toast("ok", `Agora aparece como “${saved}”.`);
+      onDone();
+      onClose();
+    } catch (e) {
+      toast("error", `Não foi possível renomear: ${e}`);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Nome de quem usa este computador" onClose={onClose}>
+      <form
+        className="rename"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <label className="field">
+          <span className="field-label">Nome</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus onFocus={(e) => e.currentTarget.select()} placeholder="Ex.: Bruno (estagiário)" />
+        </label>
+        <p className="sub small">
+          Aparece em Atividade, Computadores e nos avisos, para ler “Bruno alterou…” em vez do nome técnico do computador. Só muda aqui: no próprio computador nada muda. ID {shortId(device.id)}.
+        </p>
+        <div className="actions">
+          <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !clean}>{busy ? "Salvando…" : "Salvar"}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

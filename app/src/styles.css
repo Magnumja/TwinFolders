@@ -695,3 +695,5 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .device-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
 .device-access { padding: 5px 10px; }
 .remote-access .actions { flex-wrap: wrap; }
+.rename { display: flex; flex-direction: column; gap: 12px; }
+.people-bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; } .people-bar p { margin: 0; }

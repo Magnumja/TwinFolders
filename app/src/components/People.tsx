@@ -1,8 +1,9 @@
 "use client";
 import { useMemo } from "react";
 import type { ActivityEntry, DeviceView } from "../types";
-import { blocksSentence, digest, digestSentence, fileWorkText, nameOf, verb, type DayWork, type PersonDigest } from "../lib/activity";
+import { blocksSentence, digest, digestReport, digestSentence, fileWorkText, nameOf, verb, type DayWork, type PersonDigest } from "../lib/activity";
 import { relativeTime } from "../lib/format";
+import { useToast } from "./Toasts";
 
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const HOUR = 3_600_000;
@@ -97,7 +98,8 @@ function PersonCard({ d, name, devices, latest, onAll }: { d: PersonDigest; name
  * a sentence, when they worked (a bar per day) and the files touched most.
  * `list` is already filtered by period and folder, newest first.
  */
-export function PeopleDigest({ list, devices, myName, onPick }: { list: ActivityEntry[]; devices: DeviceView[]; myName: string; onPick: (whoKey: string) => void }) {
+export function PeopleDigest({ list, devices, myName, scope, onPick }: { list: ActivityEntry[]; devices: DeviceView[]; myName: string; scope: string; onPick: (whoKey: string) => void }) {
+  const toast = useToast();
   const people = useMemo(() => {
     const keys = ["local", ...devices.map((d) => d.id.slice(0, 7))];
     for (const e of list) if (e.by && !keys.includes(e.by)) keys.push(e.by);
@@ -107,8 +109,23 @@ export function PeopleDigest({ list, devices, myName, onPick }: { list: Activity
   const time = (p: (typeof people)[number]) => (p.d.last ? new Date(p.d.last).getTime() : 0);
   const busy = people.filter((p) => p.d.changes > 0).sort((a, b) => (a.key === "local" ? 1 : b.key === "local" ? -1 : time(b) - time(a)));
   const quiet = people.filter((p) => p.d.changes === 0).map((p) => nameOf(p.key, devices, myName));
+  const copy = async () => {
+    const text = digestReport([...busy, ...people.filter((p) => p.d.changes === 0)].map((p) => ({ name: nameOf(p.key, devices, myName), d: p.d })), scope);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("ok", "Resumo copiado. Cole num e-mail, mensagem ou documento.");
+    } catch {
+      toast("error", "Não foi possível copiar o resumo.");
+    }
+  };
   return (
     <div className="people">
+      <div className="people-bar">
+        <p className="sub small">Dica: em Computadores, ⋯ → “Dar o nome de quem usa” faz aparecer “Bruno” em vez do nome técnico do computador.</p>
+        <button className="btn" onClick={copy} disabled={busy.length === 0}>
+          Copiar resumo
+        </button>
+      </div>
       {busy.map((p) => (
         <PersonCard key={p.key} d={p.d} name={nameOf(p.key, devices, myName)} devices={devices} latest={p.latest} onAll={() => onPick(p.key)} />
       ))}

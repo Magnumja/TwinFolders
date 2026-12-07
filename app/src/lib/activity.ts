@@ -306,3 +306,23 @@ export function collapseRuns(list: ActivityEntry[], windowMs = 15 * 60_000): Run
   }
   return out;
 }
+
+/**
+ * Plain text of "Por pessoa", to paste in an e-mail or keep: one block per
+ * computer with the sentence, the days and the files touched most.
+ */
+export function digestReport(people: { name: string; d: PersonDigest }[], scope: string): string {
+  const busy = people.filter((p) => p.d.changes > 0);
+  const quiet = people.filter((p) => p.d.changes === 0).map((p) => p.name);
+  const lines = [`Atividade nas pastas sincronizadas: ${scope}`, ""];
+  for (const { name, d } of busy) {
+    lines.push(`${name}: ${digestSentence(d)}`);
+    for (const day of d.days.slice(0, 7)) lines.push(`  ${day.label}: ${blocksSentence(day.blocks)} (${n(day.count, "mudança", "mudanças")})`);
+    const top = d.worked.slice(0, 5).map((f) => `${f.path} (${fileWorkText(f)})`);
+    if (top.length) lines.push(`  Em que mais mexeu: ${top.join("; ")}`);
+    lines.push("");
+  }
+  if (quiet.length) lines.push(`Sem mudanças: ${quiet.join(", ")}.`, "");
+  lines.push("Só mudanças em arquivos das pastas sincronizadas. A tela, sites, programas e o resto de cada computador nunca são vistos.");
+  return lines.join("\n");
+}

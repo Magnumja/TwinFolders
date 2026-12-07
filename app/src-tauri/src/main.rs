@@ -894,6 +894,38 @@ async fn remove_device(state: State<'_, Arc<AppState>>, device_id: String) -> Re
     .inspect(|_| state.audit("Computador desconectado", &note))
 }
 
+/// Names another computer after the person who uses it ("Bruno
+/// (estagiário)"). Only this computer's view changes: Syncthing keeps the
+/// name in the local config, and the other side never sees it.
+#[tauri::command]
+async fn rename_device(
+    state: State<'_, Arc<AppState>>,
+    device_id: String,
+    name: String,
+) -> Result<String, String> {
+    if state.workspace().role == Role::Member {
+        return Err(
+            "num computador do time, os nomes dos computadores são definidos pela central".into(),
+        );
+    }
+    let name = clean_label(name.trim());
+    if name.trim().is_empty() {
+        return Err("escreva um nome".into());
+    }
+    let note = format!("{} → {name}", short(&device_id));
+    let saved = name.clone();
+    with_client(state.inner(), move |c| {
+        if c.my_id().map_err(|e| e.to_string())? == device_id {
+            return Err("este é o próprio computador, não um do time".into());
+        }
+        c.set_device_name(&device_id, &name)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .inspect(|_| state.audit("Computador renomeado", &note))
+    .map(|_| saved)
+}
+
 /* ---------- role of this computer and office invites ---------- */
 
 #[tauri::command]
@@ -1540,6 +1572,7 @@ fn main() {
             share_folder,
             set_folder_peers,
             remove_device,
+            rename_device,
             get_workspace,
             set_role,
             create_invite,

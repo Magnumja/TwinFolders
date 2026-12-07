@@ -9,6 +9,7 @@ const invoke = vi.fn(async (cmd: string, _args?: Record<string, unknown>) => {
   if (cmd === "get_remote_access") return { problem: null, machines: [] };
   if (cmd === "resolve_conflict") return { archived: [], renamedTo: ["Contrato Silva (conflito 2026-11-30).docx"] };
   if (cmd === "reveal_file") return null;
+  if (cmd === "rename_device") return "Bruno (estagiário)";
   if (cmd === "check_remote") return { problem: null, name: "PC-de-Casa", found: true, online: true, os: "windows", user: "ana", screen: true, terminal: false, viewer: true };
   return [];
 });
@@ -140,6 +141,19 @@ describe("acessar de qualquer lugar", () => {
   it("is not offered on a team computer", () => {
     const ui = inRole("member", { role: "member", hubName: "Central" }, <ComputersView overview={ov({ devices: [peer] })} actions={actions()} />);
     expect(ui.queryByRole("button", { name: /^Acessar/ })).toBeNull();
+  });
+});
+
+describe("dar o nome de quem usa", () => {
+  it("renames a team computer from its card menu", async () => {
+    const a = actions();
+    const ui = inRole("hub", { role: "hub" }, <ComputersView overview={ov({ devices: [peer] })} actions={a} />);
+    fireEvent.click(ui.getByRole("button", { name: "Ações para PC-de-Casa" }));
+    fireEvent.click(await ui.findByRole("menuitem", { name: "Dar o nome de quem usa…" }));
+    const input = await ui.findByLabelText("Nome");
+    fireEvent.change(input, { target: { value: "Bruno (estagiário)" } });
+    fireEvent.click(ui.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("rename_device", { deviceId: peer.id, name: "Bruno (estagiário)" }));
   });
 });
 
