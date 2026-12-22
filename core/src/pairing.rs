@@ -255,6 +255,37 @@ pub fn set_folder_peers(
     Ok(())
 }
 
+/// Offers `folders` to a computer just approved, keeping whoever already has
+/// them. One failure does not stop the others: returns the labels of the
+/// folders that could not be offered. Folders that no longer exist here are
+/// skipped.
+pub fn offer_folders(
+    c: &SyncthingClient,
+    local_id: &str,
+    device_id: &str,
+    folders: &[String],
+) -> Result<Vec<String>> {
+    let existing = c.folders()?;
+    let mut failed = Vec::new();
+    for f in existing.iter().filter(|f| folders.contains(&f.id)) {
+        let mut peers: Vec<&str> = f
+            .devices
+            .iter()
+            .map(|d| d.device_id.as_str())
+            .filter(|d| *d != local_id && *d != device_id)
+            .collect();
+        peers.push(device_id);
+        if set_folder_peers(c, &f.id, local_id, &peers).is_err() {
+            failed.push(if f.label.is_empty() {
+                f.id.clone()
+            } else {
+                f.label.clone()
+            });
+        }
+    }
+    Ok(failed)
+}
+
 /// Disconnects a computer: unshares every folder with it, then removes it.
 /// Files already on that computer stay there (Syncthing never deletes them),
 /// but it receives nothing more from this one. Idempotent.

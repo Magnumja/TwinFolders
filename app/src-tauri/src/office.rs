@@ -6,6 +6,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use twinfolders_core::invite;
 
 const WORKSPACE: &str = "workspace.json";
 const INVITES: &str = "invites.json";
@@ -132,6 +133,19 @@ pub fn open_codes(list: &[InviteRecord], now: u64) -> Vec<(&str, &str)> {
         .collect()
 }
 
+/// The name this computer should go back to, if it still advertises an
+/// invite (`note-ana [tf:PROOF]`) and no longer has to: the central
+/// connected, the person left the team first, or joining failed halfway.
+pub fn name_to_restore(ws: &Workspace, my_name: &str, hub_connected: bool) -> Option<String> {
+    if let Some(j) = &ws.joining {
+        return hub_connected.then(|| j.original_name.clone());
+    }
+    match invite::parse_tag(my_name) {
+        (name, Some(_)) if !name.is_empty() => Some(name),
+        _ => None,
+    }
+}
+
 /// A team computer only pairs and shares with its central. This guards
 /// against mistakes in the app; it is not a boundary against the person
 /// at that computer, who can change the role in Preferences.
@@ -205,6 +219,32 @@ mod tests {
         std::fs::write(d.join(WORKSPACE), r#"{"role":"hub"}"#).unwrap();
         assert_eq!(read_workspace(&d).role, Role::Hub);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn invite_tag_never_stays_in_the_name() {
+        let tagged = invite::tag_name("note-ana", &invite::new_key(), "ID");
+        let mut ws = Workspace {
+            role: Role::Member,
+            hub_id: Some("HUB".into()),
+            hub_name: None,
+            joining: Some(Joining {
+                code: "K7Q2-9XPM".into(),
+                original_name: "note-ana".into(),
+            }),
+        };
+        assert_eq!(name_to_restore(&ws, &tagged, false), None, "still waiting");
+        assert_eq!(
+            name_to_restore(&ws, &tagged, true).as_deref(),
+            Some("note-ana")
+        );
+        // Left the team before the central approved.
+        ws = Workspace::default();
+        assert_eq!(
+            name_to_restore(&ws, &tagged, false).as_deref(),
+            Some("note-ana")
+        );
+        assert_eq!(name_to_restore(&ws, "note-ana", false), None);
     }
 
     #[test]

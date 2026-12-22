@@ -25,6 +25,44 @@ fn ping_sends_api_key_header() {
     m.assert();
 }
 
+/// The invite is used up on approval, so one folder failing must not leave
+/// the others unoffered or go unnoticed.
+#[test]
+fn offering_folders_goes_on_after_a_failure_and_reports_it() {
+    let mut s = Server::new();
+    let folder = |id: &str, label: &str| {
+        format!(
+            r#"{{"id":"{id}","label":"{label}","path":"/x/{id}","type":"sendreceive","devices":[{{"deviceID":"ME"}},{{"deviceID":"OLD"}}]}}"#
+        )
+    };
+    s.mock("GET", "/rest/config/devices")
+        .with_body(r#"[{"deviceID":"ME"},{"deviceID":"OLD"},{"deviceID":"NEW"}]"#)
+        .create();
+    let (a, b) = (folder("a", "Contratos"), folder("b", "Fotos"));
+    s.mock("GET", "/rest/config/folders")
+        .with_body(format!("[{a},{b}]"))
+        .create();
+    s.mock("GET", "/rest/config/folders/a")
+        .with_body(a)
+        .create();
+    s.mock("GET", "/rest/config/folders/b")
+        .with_body(b)
+        .create();
+    s.mock("PATCH", "/rest/config/folders/a")
+        .with_status(500)
+        .create();
+    let ok = s
+        .mock("PATCH", "/rest/config/folders/b")
+        .match_body(Matcher::JsonString(
+            r#"{"devices":[{"deviceID":"ME"},{"deviceID":"OLD"},{"deviceID":"NEW"}]}"#.into(),
+        ))
+        .create();
+    let folders = ["a", "b", "gone"].map(String::from);
+    let failed = pairing::offer_folders(&client(&s), "ME", "NEW", &folders).unwrap();
+    assert_eq!(failed, ["Contratos"]);
+    ok.assert();
+}
+
 #[test]
 fn forbidden_maps_to_unauthorized() {
     let mut s = Server::new();

@@ -761,7 +761,7 @@ async fn approve_device(
     let ws = state.workspace();
     office::member_guard(&ws, &[&device_id])?;
     let dir = state.dir()?;
-    with_client(state.inner(), move |c| {
+    let failed = with_client(state.inner(), move |c| {
         // An invited computer shows `name [tf:CODE]`: save the clean name,
         // use up the invite and offer the folders chosen for it.
         let (clean, proof) = invite::parse_tag(&name);
@@ -772,40 +772,36 @@ async fn approve_device(
             time: String::new(),
         };
         pairing::approve_device(c, &pending, None).map_err(|e| e.to_string())?;
-        let Some(proof) = proof else { return Ok(()) };
+        let Some(proof) = proof else {
+            return Ok(Vec::new());
+        };
         let mut list = office::read_invites(&dir);
         let now = office::now();
         let codes = office::open_codes(&list, now);
         let Some(code) = invite::match_code(&codes, &device_id, &proof).map(str::to_string) else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         let Some(folders) = office::open_invite(&list, &code, now).map(|r| r.folders.clone())
         else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         if let Some(r) = list.iter_mut().find(|r| r.code == code) {
             r.used_by = Some(device_id.clone());
         }
         office::write_invites(&dir, &list)?;
         let my_id = c.my_id().map_err(|e| e.to_string())?;
-        for f in folders {
-            let Ok(folder) = c.folder(&f) else { continue };
-            let mut peers: Vec<String> = folder
-                .devices
-                .into_iter()
-                .map(|d| d.device_id)
-                .filter(|d| *d != my_id)
-                .collect();
-            if !peers.contains(&device_id) {
-                peers.push(device_id.clone());
-            }
-            let refs: Vec<&str> = peers.iter().map(String::as_str).collect();
-            pairing::set_folder_peers(c, &f, &my_id, &refs).map_err(|e| e.to_string())?;
-        }
-        Ok(())
+        pairing::offer_folders(c, &my_id, &device_id, &folders).map_err(|e| e.to_string())
     })
-    .await
-    .inspect(|_| state.audit("Computador aprovado", &note))
+    .await?;
+    // Approved either way: record it before reporting folders left out.
+    state.audit("Computador aprovado", &note);
+    if failed.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "o computador foi aprovado, mas estas pastas não foram oferecidas a ele: {}. Compartilhe-as em Pastas.",
+        failed.join(", ")
+    ))
 }
 
 /// Pre-share check of a local folder (Windows-invalid names, case
@@ -1112,55 +1108,65 @@ async fn join_with_invite(state: State<'_, Arc<AppState>>, text: String) -> Resu
                 "este convite foi criado neste computador; use-o no computador do time".into(),
             );
         }
-        let mut ws = office::read_workspace(&dir);
-        let original = match &ws.joining {
+        let before = office::read_workspace(&dir);
+        let original = match &before.joining {
             Some(j) => j.original_name.clone(),
-            None => my_device_name(c, &my_id),
+            None => invite::parse_tag(&my_device_name(c, &my_id)).0,
         };
-        c.set_device_name(&my_id, &invite::tag_name(&original, &inv.key, &my_id))
-            .map_err(|e| e.to_string())?;
-        let addr = inv.addrs.first().cloned().unwrap_or_default();
-        if !c
-            .devices()
-            .map_err(|e| e.to_string())?
-            .iter()
-            .any(|d| d.device_id == inv.hub)
-        {
-            twinfolders_core::peer::add_peer(
-                c,
-                &inv.hub,
-                &inv.name,
-                &addr,
-                service::DEFAULT_LISTEN_PORT,
-            )
-            .map_err(|e| e.to_string())?;
+        // Saved before the name is tagged, so `finish_join` knows the tag is
+        // wanted; undone if a later step fails (it then cleans the name).
+        office::write_workspace(
+            &dir,
+            &Workspace {
+                role: Role::Member,
+                hub_id: Some(inv.hub.clone()),
+                hub_name: Some(inv.name.clone()),
+                joining: Some(office::Joining {
+                    code: inv.code.clone(),
+                    original_name: original.clone(),
+                }),
+            },
+        )?;
+        let request = || -> Result<(), String> {
+            c.set_device_name(&my_id, &invite::tag_name(&original, &inv.key, &my_id))
+                .map_err(|e| e.to_string())?;
+            let known = c.devices().map_err(|e| e.to_string())?;
+            if !known.iter().any(|d| d.device_id == inv.hub) {
+                let addr = inv.addrs.first().cloned().unwrap_or_default();
+                twinfolders_core::peer::add_peer(
+                    c,
+                    &inv.hub,
+                    &inv.name,
+                    &addr,
+                    service::DEFAULT_LISTEN_PORT,
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        };
+        if let Err(e) = request() {
+            let _ = office::write_workspace(&dir, &before);
+            return Err(e);
         }
-        ws.role = Role::Member;
-        ws.hub_id = Some(inv.hub.clone());
-        ws.hub_name = Some(inv.name.clone());
-        ws.joining = Some(office::Joining {
-            code: inv.code,
-            original_name: original,
-        });
-        office::write_workspace(&dir, &ws)?;
         Ok(inv.name)
     })
     .await
     .inspect(|r| state.audit("Entrou no time", &format!("central {r}")))
 }
 
-/// Once the central approved this team computer (it is connected), put
-/// its real name back and forget the invite.
+/// Puts this computer's real name back once it no longer needs to show the
+/// invite (see [`office::name_to_restore`]), and forgets the invite.
 fn finish_join(st: &AppState, c: &SyncthingClient, ov: &Overview) {
     let Ok(dir) = st.dir() else { return };
     let mut ws = office::read_workspace(&dir);
-    let (Some(j), Some(hub)) = (ws.joining.clone(), ws.hub_id.clone()) else {
+    let hub_connected = ov
+        .devices
+        .iter()
+        .any(|d| d.connected && ws.hub_id.as_deref() == Some(d.id.as_str()));
+    let Some(name) = office::name_to_restore(&ws, &ov.my_name, hub_connected) else {
         return;
     };
-    if ov.devices.iter().any(|d| d.id == hub && d.connected)
-        && c.set_device_name(&ov.my_id, &j.original_name).is_ok()
-    {
-        ws.joining = None;
+    if c.set_device_name(&ov.my_id, &name).is_ok() && ws.joining.take().is_some() {
         let _ = office::write_workspace(&dir, &ws);
     }
 }

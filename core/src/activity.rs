@@ -10,7 +10,7 @@
 //! never grows without bound.
 
 use std::collections::HashSet;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -111,11 +111,24 @@ pub fn read(path: &Path) -> Vec<Entry> {
     let Ok(f) = std::fs::File::open(path) else {
         return Vec::new();
     };
+    // Split as bytes: one line with invalid UTF-8 must not hide the rest.
     std::io::BufReader::new(f)
-        .lines()
+        .split(b'\n')
         .map_while(Result::ok)
-        .filter_map(|l| serde_json::from_str(&l).ok())
+        .filter_map(|l| serde_json::from_slice(&l).ok())
         .collect()
+}
+
+/// True when the file is missing, empty or ends in a newline.
+fn ends_with_newline(path: &Path) -> bool {
+    let last = || -> std::io::Result<u8> {
+        let mut f = std::fs::File::open(path)?;
+        f.seek(SeekFrom::End(-1))?;
+        let mut b = [0u8];
+        f.read_exact(&mut b)?;
+        Ok(b[0])
+    };
+    last().map_or(true, |b| b == b'\n')
 }
 
 fn open_private(path: &Path, append: bool) -> std::io::Result<std::fs::File> {
@@ -139,23 +152,37 @@ fn open_private(path: &Path, append: bool) -> std::io::Result<std::fs::File> {
 
 /// Appends entries not already in `seen` (updating it), then trims the
 /// file to the newest [`KEEP`] when it has grown past the margin.
-/// Returns how many were added.
+/// Returns how many were added. If writing fails nothing is marked as seen,
+/// so the next replay of Syncthing's buffer tries again.
 pub fn append(
     path: &Path,
     entries: &[Entry],
     seen: &mut HashSet<String>,
 ) -> std::io::Result<usize> {
-    let fresh: Vec<&Entry> = entries.iter().filter(|e| seen.insert(e.key())).collect();
+    let mut keys = HashSet::new();
+    let fresh: Vec<&Entry> = entries
+        .iter()
+        .filter(|e| {
+            let k = e.key();
+            !seen.contains(&k) && keys.insert(k)
+        })
+        .collect();
     if fresh.is_empty() {
         return Ok(0);
     }
     {
-        let mut f = open_private(path, true)?;
-        for e in &fresh {
-            let line = serde_json::to_string(e).map_err(std::io::Error::other)?;
-            writeln!(f, "{line}")?;
+        let mut text = String::new();
+        // A line cut short (power loss) must not swallow the next entry.
+        if !ends_with_newline(path) {
+            text.push('\n');
         }
+        for e in &fresh {
+            text += &serde_json::to_string(e).map_err(std::io::Error::other)?;
+            text.push('\n');
+        }
+        open_private(path, true)?.write_all(text.as_bytes())?;
     }
+    seen.extend(keys);
     let all = read(path);
     if all.len() > KEEP + SLACK {
         let keep = &all[all.len() - KEEP..];
@@ -214,6 +241,49 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(e.path, "a[31mb");
+    }
+
+    fn entry(path: &str) -> Entry {
+        Entry {
+            time: format!("t-{path}"),
+            folder_id: "p".into(),
+            folder_label: "P".into(),
+            path: path.into(),
+            action: "modified".into(),
+            kind: "file".into(),
+            by: None,
+        }
+    }
+
+    #[test]
+    fn a_failed_write_is_retried_on_the_next_replay() {
+        let dir = std::env::temp_dir().join(format!("tf-activity-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("activity.jsonl");
+        // A directory in the way: opening the log fails.
+        std::fs::create_dir_all(&path).unwrap();
+        let mut seen = HashSet::new();
+        assert!(append(&path, &[entry("a")], &mut seen).is_err());
+        std::fs::remove_dir(&path).unwrap();
+        assert_eq!(append(&path, &[entry("a")], &mut seen).unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn damage_in_the_log_costs_only_the_damaged_line() {
+        let dir = std::env::temp_dir().join(format!("tf-activity-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("activity.jsonl");
+        let mut seen = HashSet::new();
+        append(&path, &[entry("a")], &mut seen).unwrap();
+        // Invalid UTF-8, then a line cut short by a power loss (no newline).
+        let mut f = open_private(&path, true).unwrap();
+        f.write_all(b"\xff\xfe\n{\"time\":\"x").unwrap();
+        drop(f);
+        append(&path, &[entry("b")], &mut seen).unwrap();
+        let paths: Vec<String> = read(&path).into_iter().map(|e| e.path).collect();
+        assert_eq!(paths, ["a", "b"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

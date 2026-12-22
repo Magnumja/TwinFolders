@@ -133,7 +133,7 @@ pub fn folder_health(status: &FolderStatus, paused: bool, peers: &[PeerProgress]
         .fold(100.0_f64, f64::min);
     if local_busy || connected_min < 100.0 {
         return FolderHealth::Syncing {
-            percent: round1(local_pct.min(connected_min)),
+            percent: progress(local_pct.min(connected_min), true),
         };
     }
     if peers.iter().any(|p| !p.connected) {
@@ -151,12 +151,22 @@ fn peer_completion(connected: bool, reply: Option<Completion>) -> (Option<f64>, 
     match r.remote_state.as_deref() {
         Some("notSharing") if connected => (None, false),
         Some("unknown") if connected => (None, true),
-        _ => (Some(round1(r.completion)), true),
+        _ => {
+            let missing = r.need_bytes > 0 || r.need_items > 0 || r.need_deletes > 0;
+            (Some(progress(r.completion, missing)), true)
+        }
     }
 }
 
-fn round1(x: f64) -> f64 {
-    (x * 10.0).round() / 10.0
+/// Percent with one decimal, rounded down: 100 means "nothing left", so
+/// 99.96% of a big folder (still megabytes away) must not become 100.
+fn progress(percent: f64, something_missing: bool) -> f64 {
+    let p = (percent * 10.0).floor() / 10.0;
+    if something_missing {
+        p.min(99.9)
+    } else {
+        p
+    }
 }
 
 /// Bytes/s between two counter readings; 0 on first sample, counter reset
@@ -519,6 +529,25 @@ mod tests {
             peer_completion(false, Some(reply(80.0, Some("unknown")))),
             (Some(80.0), true)
         );
+    }
+
+    #[test]
+    fn almost_complete_is_never_rounded_up_to_complete() {
+        // 10 GB folder with a few MB still to arrive.
+        let (pct, _) = peer_completion(true, Some(reply(99.96, Some("valid"))));
+        assert_eq!(pct, Some(99.9));
+        assert_eq!(
+            folder_health(&st("idle", 0, 100, 100), false, &[peer(true, pct.unwrap())]),
+            FolderHealth::Syncing { percent: 99.9 }
+        );
+        assert_eq!(
+            folder_health(&st("syncing", 1, 10_000, 9_999), false, &[]),
+            FolderHealth::Syncing { percent: 99.9 }
+        );
+        // Bytes all there, but deletions or items still to apply.
+        let mut r = reply(100.0, Some("valid"));
+        r.need_deletes = 1;
+        assert_eq!(peer_completion(true, Some(r)), (Some(99.9), true));
     }
 
     #[test]

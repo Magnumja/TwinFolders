@@ -65,6 +65,7 @@ export function Pending({ overview, onChange }: { overview: Overview; onChange: 
   };
 
   return (
+    <>
     <AnimatePresence initial={false}>
       {!empty && (
     <motion.section key="pending" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={m.fade}>
@@ -110,9 +111,11 @@ export function Pending({ overview, onChange }: { overview: Overview; onChange: 
         ))}
         </AnimatePresence>
       </div>
-      {error && <p className="error">{error}</p>}
     </motion.section>
       )}
     </AnimatePresence>
+    {/* Outside the list: approving can succeed and still have something to say. */}
+    {error && <p className="error" role="alert">{error}</p>}
+    </>
   );
 }

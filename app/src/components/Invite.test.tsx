@@ -84,4 +84,17 @@ describe("Pending on the central", () => {
     expect(ui.getByText("note-ana")).toBeTruthy(); // tag hidden from the name
     expect(ui.getByText("Sem convite")).toBeTruthy();
   });
+
+  it("keeps the approval error on screen after the request leaves the list", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "approve_device") throw "o computador foi aprovado, mas estas pastas não foram oferecidas a ele: Contratos.";
+      return cmd === "list_invites" ? { open: [], matches: {} } : undefined;
+    });
+    const ui = render(<Pending overview={overview} onChange={() => {}} />);
+    fireEvent.click(ui.getAllByRole("button", { name: /^Aprovar/ })[0]);
+    await ui.findByText(/não foram oferecidas a ele: Contratos/);
+    ui.rerender(<Pending overview={{ ...overview, pendingDevices: [], pendingFolders: [] }} onChange={() => {}} />);
+    await waitFor(() => expect(ui.queryByRole("button", { name: /^Aprovar/ })).toBeNull());
+    expect(ui.getByText(/não foram oferecidas a ele: Contratos/)).toBeTruthy();
+  });
 });

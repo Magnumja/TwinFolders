@@ -57,7 +57,11 @@ jobs:
           if command -v sha256sum >/dev/null; then actual=$(sha256sum "${name}.${{ matrix.ext }}" | awk '{print $1}');
           else actual=$(shasum -a 256 "${name}.${{ matrix.ext }}" | awk '{print $1}'); fi
           test -n "$expected" && test "$expected" = "$actual"
-          if [ "${{ matrix.ext }}" = "zip" ]; then unzip -q "${name}.zip"; else tar xzf "${name}.tar.gz"; fi
+          # Windows runners no longer ship unzip; Windows' own tar.exe (bsdtar,
+          # not Git Bash's GNU tar) reads zip files.
+          if [ "$RUNNER_OS" = "Windows" ]; then /c/Windows/System32/tar.exe -xf "${name}.zip";
+          elif [ "${{ matrix.ext }}" = "zip" ]; then unzip -q "${name}.zip";
+          else tar xzf "${name}.tar.gz"; fi
           bin="$PWD/${name}/syncthing"; [ -f "$bin.exe" ] && bin="$bin.exe"
           "$bin" --version
           # Rust on Windows needs a native path (C:\...), not bash's /d/a/...
@@ -137,7 +141,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/st" && cd "$RUNNER_TEMP/st"
           gh release download "$SYNCTHING_VERSION" -R syncthing/syncthing --pattern "${name}.zip"
           test "$(sha256sum "${name}.zip" | awk '{print $1}')" = "3ce7da770f546a8d02b65b2e7ee31f2a3b8b7c3f990ede045590cca4172ecfe1"
-          unzip -q "${name}.zip"
+          /c/Windows/System32/tar.exe -xf "${name}.zip" # no unzip on the runner
           echo "ST_BIN=$(cygpath -w "$PWD/${name}/syncthing.exe")" >> "$GITHUB_ENV"
       - name: install -> status -> uninstall
         shell: pwsh
