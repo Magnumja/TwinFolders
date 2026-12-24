@@ -151,6 +151,25 @@ export function peerStatus(p: PeerProgress, device: DeviceView | undefined, seen
   return { name, tone: "ok", title: "Tem a versão mais recente", detail: "Pode abrir e continuar lá.", current: true };
 }
 
+/** One computer's cell in the folder table: the same evidence as peerStatus, in two words. */
+export interface PeerCell {
+  kind: "ok" | "busy" | "off" | "wait" | "unknown" | "paused" | "none";
+  text: string;
+  percent?: number;
+}
+
+export function peerCell(f: FolderView, deviceId: string): PeerCell {
+  const p = f.peers.find((x) => x.deviceId === deviceId);
+  if (!p) return { kind: "none", text: "Não recebe" };
+  // Paused here: nothing is exchanged, so the last numbers say nothing about now.
+  if (f.health.kind === "paused") return { kind: "paused", text: "Pausada" };
+  if (!p.connected) return { kind: "off", text: "Sem confirmação" };
+  if (!p.accepted) return { kind: "wait", text: "Falta aceitar" };
+  if (p.completion === null) return { kind: "unknown", text: "Sem resposta" };
+  if (p.completion < 100) return { kind: "busy", text: `Recebendo ${Math.floor(p.completion)}%`, percent: p.completion };
+  return { kind: "ok", text: "Em dia" };
+}
+
 /** The one-line answer at the top of the folder's reach panel. */
 export function reachAnswer(statuses: PeerStatus[]): string {
   if (statuses.length === 0) return "Esta pasta ainda não é compartilhada com outro computador.";

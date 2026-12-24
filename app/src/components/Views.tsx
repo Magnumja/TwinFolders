@@ -11,14 +11,13 @@ import { pairingStage } from "../lib/pairing";
 import { teamLine } from "../lib/team";
 import type { Actions } from "./actions";
 import { AddButton, Hero } from "./Hero";
-import { LinkCard } from "./LinkCard";
+import { LinkMap } from "./LinkCard";
 import { FoldersTable } from "./FoldersTable";
-import { SideCallouts, TransferCard } from "./SideColumn";
 import { Conflicts } from "./Conflicts";
 import { Pending } from "./Pending";
 import { ConnectGuide } from "./Guide";
 import { RemotePanel } from "./Remote";
-import { DeviceGrid, IdChip, TeamStrip, useRole } from "./Team";
+import { DeviceGrid, IdChip, useRole } from "./Team";
 import { OfficeSecurity } from "./OfficeSecurity";
 import { ConnectDialog } from "./Connect";
 import { JoinInvite, JoinWaiting, OpenInvites, useWorkspace } from "./Invite";
@@ -51,7 +50,6 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
   // One rule decides the headline AND the step; below only turns the step into a button.
   const here = hereFor(profile?.os);
   const h = hero(overview, n, role, here);
-  const team = role === "hub" || overview.devices.length > 1;
   const { ws } = useWorkspace();
   const [inviting, setInviting] = useState(false);
   const errors = overview.folders.filter((f) => f.health.kind === "error").length;
@@ -94,14 +92,8 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
       ) : role === "hub" && overview.devices.length === 0 ? null : (
         <ConnectGuide overview={overview} onChanged={actions.refresh} onAddFolder={actions.add} go={actions.go} />
       )}
-      {overview.devices.length > 0 && (team ? <TeamStrip devices={overview.devices} onManage={() => actions.go("computers")} /> : <LinkCard overview={overview} profile={profile} conflicts={n} />)}
-      {overview.folders.length > 0 && <div className="split">
-        <FoldersTable folders={overview.folders} actions={actions} limit={6} compact devices={overview.devices} conflicts={conflicts} here={here} />
-        <div className="side">
-          <TransferCard overview={overview} />
-          <SideCallouts overview={overview} go={actions.go} />
-        </div>
-      </div>}
+      {overview.devices.length > 0 && <LinkMap overview={overview} profile={profile} onManage={() => actions.go("computers")} />}
+      {overview.folders.length > 0 && <FoldersTable folders={overview.folders} actions={actions} limit={6} devices={overview.devices} conflicts={conflicts} here={here} />}
       <AnimatePresence>
         {inviting && <ConnectDialog key="connect" overview={overview} onClose={() => setInviting(false)} onChanged={actions.refresh} />}
       </AnimatePresence>
@@ -109,7 +101,7 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
   );
 }
 
-export function FoldersView({ overview, actions }: { overview: Overview; actions: Actions }) {
+export function FoldersView({ overview, conflicts, actions }: { overview: Overview; conflicts?: FolderConflicts[]; actions: Actions }) {
   const role = useRole();
   const summary = folderSummary(overview.folders.length, formatBytes(overview.folders.reduce((n, f) => n + f.globalBytes, 0)));
   // Only point at "Compartilhar com…" where the role can actually share.
@@ -117,12 +109,12 @@ export function FoldersView({ overview, actions }: { overview: Overview; actions
     role === "member"
       ? `${summary}. Cada uma fica igual nos computadores que a compartilham com você.`
       : overview.devices.length > 1 || role === "hub"
-        ? `${summary}. Cada uma fica igual nos computadores com quem é compartilhada (⋯ → Compartilhar com…).`
+        ? `${summary}. Para escolher quem recebe cada uma, abra o menu da pasta e use Compartilhar com…`
         : `${summary}. Tudo aqui fica igual nos dois computadores.`;
   return (
     <div className="view">
       <Hero title="Suas pastas" sub={sub} action={overview.devices.length > 0 ? <AddButton onClick={actions.add} /> : undefined} />
-      <FoldersTable folders={overview.folders} actions={actions} title="Todas as pastas" devices={overview.devices} bare />
+      <FoldersTable folders={overview.folders} actions={actions} title="Todas as pastas" devices={overview.devices} conflicts={conflicts} bare />
     </div>
   );
 }
@@ -162,13 +154,14 @@ export function ComputersView({ overview, actions }: { overview: Overview; profi
       <Hero title={role === "hub" ? "Computadores do time" : "Seus computadores"} sub={sub} action={headerActions} />
       <JoinWaiting ws={ws} />
       {overview.devices.length > 0 && <DeviceGrid overview={overview} onChanged={actions.refresh} />}
-      {role !== "member" && (overview.devices.length > 0 || role === "hub") && <OfficeSecurity overview={overview} role={role === "hub" ? "hub" : "personal"} />}
+
       {guided && role === "personal" && <ConnectGuide overview={overview} onChanged={actions.refresh} onAddFolder={actions.add} go={actions.go} />}
       {role !== "hub" && overview.devices.length === 0 && (role === "member" || !guided) && !ws.joining && <JoinPanel onJoined={actions.refresh} />}
       {role === "member" && overview.devices.length > 0 && !ws.joining && (
         <p className="sub view-note">Novos computadores são incluídos pela central. Para trocar de central, mude o papel deste computador em Preferências.</p>
       )}
       {role === "hub" && <OpenInvites overview={overview} refreshKey={invitesKey} />}
+      {role !== "member" && (overview.devices.length > 0 || role === "hub") && <OfficeSecurity role={role === "hub" ? "hub" : "personal"} />}
       {overview.devices.length > 0 && <RemotePanel />}
       <AnimatePresence>
         {connecting && <ConnectDialog key="connect" overview={overview} onClose={() => setConnecting(false)} onChanged={changed} />}

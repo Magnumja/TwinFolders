@@ -5,17 +5,18 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, motion } from "motion/react";
 import type { DeviceView, FolderConflicts, FolderView } from "../types";
 import { formatBytes, relativeTime } from "../lib/format";
-import { describeHealth } from "../lib/health";
+import { describeHealth, type Tone } from "../lib/health";
 import { filterFolders, folderSummary, type FolderTab } from "../lib/space";
 import { motionTokens } from "../lib/motion-tokens";
 import { FILE_MANAGER, hereFor } from "../lib/platform";
-import { folderReach, reachText, sharedWith } from "../lib/team";
+import { deviceName, folderReach, peerCell, reachText, sharedWith } from "../lib/team";
+import { useMedia } from "../hooks/useMedia";
 import type { Actions } from "./actions";
 import { useToast } from "./Toasts";
 import { useRole } from "./Team";
 import { ActionMenu, type MenuItem } from "./Menu";
 import { FolderReach } from "./FolderReach";
-import { Dot, Empty, IconFolder, IconPlus, IconSearch, Progress, Tabs } from "./ui";
+import { Empty, IconFolder, IconPlus, IconSearch, Mark, Tabs, type MarkKind } from "./ui";
 
 const HERE = hereFor();
 
@@ -75,74 +76,85 @@ function RowMenu({ f, actions, onReach }: { f: FolderView; actions: Actions; onR
   return <ActionMenu label={`Mais ações para a pasta ${f.label}`} items={items} />;
 }
 
-function StatusCell({ f, onResume, onReach, here = HERE }: { f: FolderView; onResume: () => void; onReach: () => void; here?: string }) {
+/** Up to this many other computers get a column of their own; beyond it, one line sums them up. */
+const MAX_COLUMNS = 4;
+
+const HERE_KIND: Record<Tone, MarkKind> = { ok: "ok", busy: "busy", wait: "wait", error: "error", muted: "paused" };
+
+/** The folder on this computer. */
+function HereCell({ f, onResume }: { f: FolderView; onResume: () => void }) {
   const h = describeHealth(f.health);
-  if (f.health.kind === "syncing") {
-    return (
-      <span className="status status-busy" title={h.label}>
-        <span className="status-line">{Math.round(f.health.percent)}% sincronizado</span>
-        <Progress percent={f.health.percent} tone="busy" thin />
-      </span>
-    );
-  }
-  if (f.health.kind === "paused") {
-    return (
-      <span className="status status-muted">
-        <span className="status-line">Pausada</span>
-        <button id={`retomar-${f.id}`} className="inline-link" onClick={onResume} aria-label={`Retomar a pasta ${f.label}`}>Retomar</button>
-      </span>
-    );
-  }
-  // Up to date *here*; say who has not confirmed it yet instead of a flat "Em dia".
-  if (f.health.kind === "upToDate") {
-    const { behind } = folderReach(f);
-    if (behind.length > 0) {
-      return (
-        <span className="status status-ok">
-          <span className="status-line">
-            <Dot tone="ok" /> Em dia {here}
-          </span>
-          {/* the short reason; the button opens every computer's state */}
-          <button className="status-reach inline-link" onClick={onReach} aria-label={`${reachText(behind)}. Ver “${f.label}” em cada computador`}>{reachText(behind)}</button>
-        </span>
-      );
-    }
-  }
-  const offline = f.peers.filter((p) => !p.connected);
-  const waiting = f.peers.length > 1 && offline.length > 0 ? `Esperando ${offline.length === 1 ? offline[0].name || "um computador" : `${offline.length} computadores`}` : `Esperando ${f.peers[0]?.name || "o outro computador"}`;
-  const text = f.health.kind === "upToDate" ? "Em dia" : f.health.kind === "waitingForPeer" ? waiting : h.label;
+  const kind = f.health.kind;
+  const text =
+    f.health.kind === "syncing" ? `Recebendo ${Math.floor(f.health.percent)}%` : kind === "upToDate" ? "Em dia" : kind === "waitingForPeer" ? "Esperando" : kind === "scanning" ? "Verificando" : kind === "paused" ? "Pausada" : "Parou com erro";
   return (
-    <span className={`status status-${h.tone}`}>
-      <span className="status-line">
-        <Dot tone={h.tone} /> {text}
+    <span className={`cell-state is-${HERE_KIND[h.tone]}`} title={h.label}>
+      <Mark kind={HERE_KIND[h.tone]} percent={f.health.kind === "syncing" ? f.health.percent : 30} />
+      <span className="grow">
+        <span className="block">{text}</span>
+        {kind === "paused" ? (
+          <button id={`retomar-${f.id}`} className="inline-link" onClick={onResume} aria-label={`Retomar a pasta ${f.label}`}>Retomar</button>
+        ) : f.needBytes > 0 ? (
+          <span className="sub block">faltam {formatBytes(f.needBytes)}</span>
+        ) : f.lastSync ? (
+          <span className="sub block" title="Última mudança nesta pasta">{relativeTime(f.lastSync)}</span>
+        ) : null}
       </span>
     </span>
   );
 }
 
-function FolderRow({ f, actions, compact, devices, here, conflict, onReach }: { f: FolderView; actions: Actions; compact?: boolean; devices?: DeviceView[]; here?: string; conflict?: { n: number; first: string }; onReach: () => void }) {
+/** The folder on another computer. Opens every computer's state, with what to do about it. */
+function PeerCellButton({ f, d, onReach }: { f: FolderView; d: DeviceView; onReach: () => void }) {
+  const c = peerCell(f, d.id);
+  const face = (
+    <>
+      <Mark kind={c.kind} percent={c.percent} />
+      <span className="grow">{c.text}</span>
+    </>
+  );
+  if (c.kind === "none") return <span className="cell-state is-none">{face}</span>;
+  return (
+    <button className={`cell-state is-${c.kind}`} onClick={onReach} aria-label={`${deviceName(d, d.id)}: ${c.text}. Ver “${f.label}” em cada computador`}>
+      {face}
+    </button>
+  );
+}
+
+/** Too many computers, or too little room, for a column each. */
+function ReachCell({ f, onReach }: { f: FolderView; onReach: () => void }) {
+  const { total, behind } = folderReach(f);
+  if (total === 0 || f.health.kind === "paused") return <span className="cell-state is-none"><Mark kind={total === 0 ? "none" : "paused"} /> {total === 0 ? "Só aqui" : "Pausada"}</span>;
+  const all = behind.length === 0;
+  const kind: MarkKind = all ? "ok" : behind.some((b) => b.why === "sending") ? "busy" : "off";
+  return (
+    <button className={`cell-state is-${kind}`} onClick={onReach} title={reachText(behind)} aria-label={`${all ? "Em dia nos outros" : reachText(behind)}. Ver “${f.label}” em cada computador`}>
+      <Mark kind={kind} percent={30} />
+      <span className="grow">{all ? (total === 1 ? "Em dia" : `Em dia nos ${total}`) : `${total - behind.length} de ${total} em dia`}</span>
+    </button>
+  );
+}
+
+function FolderRow({ f, actions, columns, devices, conflict, onReach }: { f: FolderView; actions: Actions; columns: DeviceView[] | null; devices: DeviceView[]; conflict?: { n: number; first: string }; onReach: () => void }) {
   const h = describeHealth(f.health);
   const act = useFolderActions(f, actions);
   return (
     <motion.div className="tr" role="row" layout="position" exit={{ opacity: 0, transition: { duration: motionTokens.duration.fast } }}>
       <span role="cell" className="cell-name">
-        <span className={`folder-icon tone-${h.tone}`} aria-hidden="true">
-          <IconFolder />
-        </span>
+        <span className="folder-icon" aria-hidden="true"><IconFolder size={20} /></span>
         <span className="grow">
           <button id={`pasta-${f.id}`} className="name-btn ellipsis" onClick={act.reveal} aria-label={`Abrir a pasta ${f.label} no ${FILE_MANAGER}`} title={`Abrir no ${FILE_MANAGER}: ${f.path}`}>{f.label}</button>
-          <span className="sub ellipsis" title={f.path}>{devices && devices.length > 1 ? sharedWith(f, devices) : f.path}</span>
+          <span className="sub ellipsis" title={f.path}>
+            {formatBytes(f.globalBytes)}
+            {!columns && devices.length > 1 && <>, {sharedWith(f, devices).replace(/^./, (c) => c.toLowerCase())}</>}
+          </span>
           {h.detail && <span className="error small block">{h.detail}</span>}
           {/* a folder can be synced and still hold a file with two versions */}
           {conflict && <span className="folder-conflict">Duas versões de {conflict.first}{conflict.n > 1 ? ` e mais ${conflict.n - 1}` : ""}</span>}
         </span>
       </span>
-      <span role="cell"><StatusCell f={f} onResume={act.togglePause} onReach={onReach} here={here} /></span>
-      <span role="cell" className="col-size">
-        {formatBytes(f.globalBytes)}
-        {f.needBytes > 0 && <span className="sub block">faltam {formatBytes(f.needBytes)}</span>}
-      </span>
-      {!compact && <span role="cell" className="col-when sub">{relativeTime(f.lastSync)}</span>}
+      <span role="cell"><HereCell f={f} onResume={act.togglePause} /></span>
+      {columns ? columns.map((d) => <span role="cell" key={d.id}><PeerCellButton f={f} d={d} onReach={onReach} /></span>) : devices.length > 0 && <span role="cell"><ReachCell f={f} onReach={onReach} /></span>}
       <span role="cell" className="cell-menu">
         <RowMenu f={f} actions={actions} onReach={onReach} />
       </span>
@@ -150,31 +162,38 @@ function FolderRow({ f, actions, compact, devices, here, conflict, onReach }: { 
   );
 }
 
-export function FoldersTable({ folders, actions, limit, compact, title = "Suas pastas", devices, bare, conflicts, here }: { folders: FolderView[]; actions: Actions; limit?: number; compact?: boolean; title?: string; devices?: DeviceView[]; bare?: boolean; conflicts?: FolderConflicts[]; here?: string }) {
+/**
+ * Every folder against every computer: rows are folders, columns are
+ * computers, and each cell says whether the latest version is there.
+ */
+export function FoldersTable({ folders, actions, limit, title = "Suas pastas", devices = [], bare, conflicts, here = HERE }: { folders: FolderView[]; actions: Actions; limit?: number; title?: string; devices?: DeviceView[]; bare?: boolean; conflicts?: FolderConflicts[]; here?: string }) {
   // No other computer yet: adding a folder would have nowhere to go.
-  const noPeer = devices !== undefined && devices.length === 0;
+  const noPeer = devices.length === 0;
   const byFolder = new Map((conflicts ?? []).filter((c) => c.conflicts.length > 0).map((c) => [c.folderId, { n: c.conflicts.length, first: c.conflicts[0].originalPath.split("/").pop() ?? c.conflicts[0].originalPath }]));
   const [tab, setTab] = useState<FolderTab>("all");
   const [query, setQuery] = useState("");
   // by id, so the open panel follows the folder's live state on every refresh
   const [reachId, setReachId] = useState<string | null>(null);
   const reachFolder = reachId ? folders.find((f) => f.id === reachId) : undefined;
+  const tight = useMedia("(max-width: 900px)");
+  const columns = !noPeer && devices.length <= (tight ? 1 : MAX_COLUMNS) ? devices : null;
+  const others = columns ? columns.length : noPeer ? 0 : 1;
   const syncing = folders.filter((f) => f.health.kind === "syncing" || f.health.kind === "scanning").length;
   const shown = filterFolders(folders, tab, query);
   const visible = limit ? shown.slice(0, limit) : shown;
   const bytes = formatBytes(folders.reduce((n, f) => n + f.globalBytes, 0));
+  // Search and filters earn their place only once the list is long.
+  const tools = !limit && folders.length > 5;
   const tabs: { id: FolderTab; label: string; count?: number }[] = [
     { id: "all", label: "Todas" },
     { id: "syncing", label: "Sincronizando", count: syncing },
     { id: "upToDate", label: "Em dia" },
   ];
   return (
-    <section className="panel folders" aria-label={title}>
-      {!bare && <div className="panel-head">
-        <div>
-          <h2>{title}</h2>
-          <p className="sub">{folderSummary(folders.length, bytes)}</p>
-        </div>
+    <section className="folders" aria-label={title}>
+      {!bare && <div className="section-head">
+        <h2>{title}</h2>
+        <p className="sub">{folderSummary(folders.length, bytes)}</p>
         {limit && folders.length > limit && (
           <button className="link-btn" onClick={() => actions.go("folders")}>Ver todas as {folders.length}</button>
         )}
@@ -188,24 +207,27 @@ export function FoldersTable({ folders, actions, limit, compact, title = "Suas p
         />
       ) : (
         <>
-          <div className="table-tools">
+          {tools && <div className="table-tools">
             <Tabs label="Filtrar pastas" items={tabs} value={tab} onChange={setTab} layoutId={`tab-${title}`} />
             <label className="search">
               <IconSearch />
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar pasta" aria-label="Buscar pasta" />
             </label>
-          </div>
-          <div className={compact ? "table compact" : "table"} role="table" aria-label={title}>
+          </div>}
+          <div className="panel table" role="table" aria-label={title} style={{ ["--others" as string]: others }}>
             <div className="tr th" role="row">
               <span role="columnheader">Pasta</span>
-              <span role="columnheader">Situação</span>
-              <span role="columnheader" className="col-size">Tamanho</span>
-              {!compact && <span role="columnheader" className="col-when">Última mudança</span>}
+              <span role="columnheader" className="th-here">{here.replace(/^neste /, "Neste ")}</span>
+              {columns
+                ? columns.map((d) => (
+                    <span role="columnheader" key={d.id} className="ellipsis" title={deviceName(d, d.id)}>{deviceName(d, d.id)}</span>
+                  ))
+                : !noPeer && <span role="columnheader">Nos outros</span>}
               <span role="columnheader" aria-label="Ações" />
             </div>
             <AnimatePresence mode="popLayout" initial={false}>
               {visible.map((f) => (
-                <FolderRow key={f.id} f={f} actions={actions} compact={compact} devices={devices} here={here} conflict={byFolder.get(f.id)} onReach={() => setReachId(f.id)} />
+                <FolderRow key={f.id} f={f} actions={actions} columns={columns} devices={devices} conflict={byFolder.get(f.id)} onReach={() => setReachId(f.id)} />
               ))}
             </AnimatePresence>
             {visible.length === 0 && (
@@ -218,7 +240,7 @@ export function FoldersTable({ folders, actions, limit, compact, title = "Suas p
         </>
       )}
       <AnimatePresence>
-        {reachFolder && <FolderReach key="reach" folder={reachFolder} devices={devices ?? []} here={here ?? HERE} onClose={() => setReachId(null)} />}
+        {reachFolder && <FolderReach key="reach" folder={reachFolder} devices={devices} here={here} onClose={() => setReachId(null)} />}
       </AnimatePresence>
     </section>
   );

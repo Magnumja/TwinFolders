@@ -1,9 +1,11 @@
 "use client";
 import type { DeviceView, FolderView } from "../types";
 import { relativeTime } from "../lib/format";
-import { peerStatus, reachAnswer } from "../lib/team";
+import { peerCell, peerStatus, reachAnswer } from "../lib/team";
 import { Modal } from "./Modal";
-import { Dot } from "./ui";
+import { Mark, type MarkKind } from "./ui";
+
+const TONE_MARK: Record<"ok" | "busy" | "wait" | "muted", MarkKind> = { ok: "ok", busy: "busy", wait: "wait", muted: "paused" };
 
 /** This computer's side of the folder, in the same words as the rows below. */
 function localLine(f: FolderView): { tone: "ok" | "busy" | "wait" | "muted"; title: string; detail: string } {
@@ -36,8 +38,8 @@ export function FolderReach({ folder, devices, here, onClose }: { folder: Folder
         {/* paused here: nothing moves, so no "pode continuar" */}
         <p className="reach-answer" role="status">{paused ? "A pasta está pausada neste computador: retome para trocar as mudanças." : reachAnswer(rows)}</p>
         <ul className="reach-list" aria-label="Situação em cada computador">
-          <li className="reach-row">
-            <Dot tone={local.tone} />
+          <li className={`reach-row is-${TONE_MARK[local.tone]}`}>
+            <Mark kind={TONE_MARK[local.tone]} />
             <span className="grow">
               <strong className="ellipsis block">Este computador <span className="sub">({here.replace(/^neste /, "")})</span></strong>
               <span className={`state-${local.tone}`}>{local.title}</span>
@@ -45,8 +47,8 @@ export function FolderReach({ folder, devices, here, onClose }: { folder: Folder
             </span>
           </li>
           {rows.map((r, i) => (
-            <li key={folder.peers[i].deviceId} className="reach-row">
-              <Dot tone={r.tone} />
+            <li key={folder.peers[i].deviceId} className={`reach-row is-${peerCell(folder, folder.peers[i].deviceId).kind}`}>
+              <Mark {...peerCell(folder, folder.peers[i].deviceId)} />
               <span className="grow">
                 <strong className="ellipsis block" title={r.name}>{r.name}</strong>
                 <span className={`state-${r.tone}`}>{r.title}</span>

@@ -1,34 +1,76 @@
 "use client";
 import { useMemo } from "react";
 import type { ActivityEntry, DeviceView } from "../types";
-import { blocksSentence, digest, digestReport, digestSentence, fileWorkText, nameOf, verb, type DayWork, type PersonDigest } from "../lib/activity";
+import { blocksSentence, digest, digestReport, digestSentence, fileWorkText, nameOf, verb, type PersonDigest } from "../lib/activity";
 import { relativeTime } from "../lib/format";
 import { useToast } from "./Toasts";
+import { Empty, IconCopy, IconPulse } from "./ui";
 
-const hm = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const HOUR = 3_600_000;
+/** Days shown in the lanes; the rest is one click away, in each change. */
+const MAX_DAYS = 5;
 
-/** One day as a bar from morning to evening, with a mark for each stretch of work. */
-function DayBar({ d }: { d: DayWork }) {
-  const first = d.blocks[0].from;
-  const last = d.blocks[d.blocks.length - 1].to;
-  // 7h–21h by default, stretched when someone worked earlier or later.
-  const start = Math.min(d.day + 7 * HOUR, d.day + Math.floor((first - d.day) / HOUR) * HOUR);
-  const end = Math.max(d.day + 21 * HOUR, d.day + Math.ceil((last - d.day) / HOUR) * HOUR);
-  const pct = (t: number) => ((t - start) / (end - start)) * 100;
-  const hour = (t: number) => `${new Date(t).getHours() || 24}h`;
+/** Hours shared by every lane: 7h–21h, stretched when someone worked earlier or later. */
+function hours(people: { d: PersonDigest }[]): { start: number; end: number } {
+  let start = 7;
+  let end = 21;
+  for (const p of people)
+    for (const day of p.d.days.slice(0, MAX_DAYS))
+      for (const b of day.blocks) {
+        start = Math.min(start, Math.floor((b.from - day.day) / HOUR));
+        end = Math.max(end, Math.ceil((b.to - day.day) / HOUR));
+      }
+  return { start, end };
+}
+
+/**
+ * When each person worked, day by day, all on the same hours: a mark further
+ * right is later, for everyone. The hours are also written out on each lane.
+ */
+function WorkLanes({ people }: { people: { key: string; name: string; d: PersonDigest }[] }) {
+  const { start, end } = hours(people);
+  const days = [...new Map(people.flatMap((p) => p.d.days).map((x) => [x.day, x.label])).entries()].sort((x, y) => y[0] - x[0]);
+  const ticks = Array.from({ length: end - start + 1 }, (_, i) => start + i).filter((h) => h % 3 === 0);
+  const at = (h: number) => `${((h - start) / (end - start)) * 100}%`;
   return (
-    <div className="daybar" aria-hidden="true">
-      <div className="daybar-track">
-        {d.blocks.map((b) => (
-          <span key={b.from} className="daybar-block" style={{ left: `${pct(b.from)}%`, width: `max(4px, ${pct(b.to) - pct(b.from)}%)` }} />
+    <section aria-label="Quando trabalharam">
+      <div className="section-head">
+        <h2>Quando trabalharam</h2>
+        <p className="sub">Cada marca é um período com mudanças nas pastas.</p>
+      </div>
+      <div className="panel lanes">
+        <div className="lanes-row lanes-scale" aria-hidden="true">
+          <span />
+          <span className="lanes-ticks">{ticks.map((h) => <span key={h} style={{ left: at(h) }}>{h}h</span>)}</span>
+          <span />
+        </div>
+        {days.slice(0, MAX_DAYS).map(([day, label]) => (
+          <div key={day} className="lanes-day">
+            <h3>{label}</h3>
+            <ul>
+              {people.map((p) => {
+                const work = p.d.days.find((x) => x.day === day);
+                return (
+                  <li key={p.key} className="lanes-row">
+                    <span className="ellipsis" title={p.name}>{p.name}</span>
+                    <span className="lanes-track" aria-hidden="true">
+                      {ticks.map((h) => <span key={h} className="lanes-grid" style={{ left: at(h) }} />)}
+                      {work?.blocks.map((b) => {
+                        const from = (b.from - day) / HOUR;
+                        const width = ((b.to - b.from) / HOUR / (end - start)) * 100;
+                        return <span key={b.from} className="lanes-block" style={{ left: at(from), width: `max(5px, ${width}%)` }} />;
+                      })}
+                    </span>
+                    <span className="sub">{work ? blocksSentence(work.blocks) : "sem mudanças"}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ))}
+        {days.length > MAX_DAYS && <p className="sub lanes-more">E mais {days.length - MAX_DAYS === 1 ? "1 dia" : `${days.length - MAX_DAYS} dias`} nesse período.</p>}
       </div>
-      <div className="daybar-scale sub small">
-        <span>{hour(start)}</span>
-        <span>{hour(end)}</span>
-      </div>
-    </div>
+    </section>
   );
 }
 
@@ -40,62 +82,43 @@ function online(key: string, devices: DeviceView[]): string {
   return d.lastSeen ? `Visto ${relativeTime(d.lastSeen)}` : "Nunca conectado";
 }
 
-function PersonCard({ d, name, devices, latest, onAll }: { d: PersonDigest; name: string; devices: DeviceView[]; latest?: ActivityEntry; onAll: () => void }) {
+function PersonWork({ d, name, devices, latest, onAll }: { d: PersonDigest; name: string; devices: DeviceView[]; latest?: ActivityEntry; onAll: () => void }) {
   const status = online(d.whoKey, devices);
   return (
-    <article className="card person-card" aria-label={name}>
-      <header className="row person-head">
-        <span className="person-avatar" aria-hidden="true">{name.trim().charAt(0).toUpperCase() || "?"}</span>
-        <div className="grow">
-          <h3 className="person-name ellipsis">{name}</h3>
-          {status && <span className={status === "Online agora" ? "sub small person-on" : "sub small"}>{status}</span>}
-        </div>
-        <button className="btn" onClick={onAll} aria-label={`Ver cada mudança de ${name}`}>
-          Ver tudo
-        </button>
-      </header>
-      <p className="person-sentence">{digestSentence(d)}</p>
-      {latest && (
-        <p className="sub small person-latest">
-          Última mudança {relativeTime(latest.time)}: {verb(latest)} <strong>{latest.path}</strong> em {latest.folderLabel}.
-        </p>
-      )}
-
-      <h4 className="side-title">Quando trabalhou</h4>
-      <ul className="person-days">
-        {d.days.slice(0, 5).map((day) => (
-          <li key={day.day}>
-            <span className="person-day">{day.label}</span>
-            <DayBar d={day} />
-            <span className="sub small person-day-text">
-              {blocksSentence(day.blocks)} · {day.count} {day.count === 1 ? "mudança" : "mudanças"}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {d.days.length > 5 && <p className="sub small">E mais {d.days.length - 5 === 1 ? "1 dia" : `${d.days.length - 5} dias`} nesse período.</p>}
-
-      <h4 className="side-title">Em que mais mexeu</h4>
-      <ul className="person-files">
-        {d.worked.slice(0, 5).map((f) => (
-          <li key={`${f.folderId}/${f.path}`}>
-            <span className="ellipsis" title={`${f.folderLabel}/${f.path}`}>
-              <span className={f.deleted ? "deleted-file" : undefined}>{f.path}</span>
-              <span className="sub"> · {f.folderLabel}</span>
-            </span>
-            <span className={f.deleted ? "act deleted small" : "act small"}>{fileWorkText(f)}</span>
-            <span className="sub small activity-time">{hm(f.last)}</span>
-          </li>
-        ))}
-      </ul>
-      {d.worked.length > 5 && <p className="sub small">E mais {d.worked.length - 5 === 1 ? "1 arquivo" : `${d.worked.length - 5} arquivos`}. “Ver tudo” mostra cada mudança.</p>}
+    <article className="person-work" aria-label={name}>
+      <div className="person-about">
+        <h3 className="ellipsis" title={name}>{name}</h3>
+        {status && <p className={status === "Online agora" ? "sub person-on" : "sub"}>{status}</p>}
+        <p className="person-sentence">{digestSentence(d)}</p>
+        {latest && (
+          <p className="sub">
+            Última mudança {relativeTime(latest.time)}: {verb(latest)} {latest.path} em {latest.folderLabel}.
+          </p>
+        )}
+        <button className="btn" onClick={onAll} aria-label={`Ver cada mudança de ${name}`}>Ver cada mudança</button>
+      </div>
+      <div>
+        <ul className="person-files" aria-label="Em que mais mexeu">
+          {d.worked.slice(0, 5).map((f) => (
+            <li key={`${f.folderId}/${f.path}`}>
+              <span className="grow">
+                <span className={f.deleted ? "ellipsis deleted-file" : "ellipsis"} title={`${f.folderLabel}/${f.path}`}>{f.path}</span>
+                <span className="sub ellipsis">{f.folderLabel}</span>
+              </span>
+              <span className={f.deleted ? "act deleted" : "act"}>{fileWorkText(f)}</span>
+              <span className="sub activity-time" title={new Date(f.last).toLocaleString("pt-BR")}>{relativeTime(f.last)}</span>
+            </li>
+          ))}
+        </ul>
+        {d.worked.length > 5 && <p className="sub person-more">E mais {d.worked.length - 5 === 1 ? "1 arquivo" : `${d.worked.length - 5} arquivos`}.</p>}
+      </div>
     </article>
   );
 }
 
 /**
  * What each computer worked on in the chosen period, as a short story:
- * a sentence, when they worked (a bar per day) and the files touched most.
+ * when they worked, side by side, then a sentence and the files touched most.
  * `list` is already filtered by period and folder, newest first.
  */
 export function PeopleDigest({ list, devices, myName, scope, onPick }: { list: ActivityEntry[]; devices: DeviceView[]; myName: string; scope: string; onPick: (whoKey: string) => void }) {
@@ -120,16 +143,27 @@ export function PeopleDigest({ list, devices, myName, scope, onPick }: { list: A
   };
   return (
     <div className="people">
-      <div className="people-bar">
-        <p className="sub small">Dica: em Computadores, ⋯ → “Dar o nome de quem usa” faz aparecer “Bruno” em vez do nome técnico do computador.</p>
-        <button className="btn" onClick={copy} disabled={busy.length === 0}>
-          Copiar resumo
-        </button>
-      </div>
-      {busy.map((p) => (
-        <PersonCard key={p.key} d={p.d} name={nameOf(p.key, devices, myName)} devices={devices} latest={p.latest} onAll={() => onPick(p.key)} />
-      ))}
-      {quiet.length > 0 && <p className="sub small people-quiet">Sem mudanças nesse período: {quiet.join(", ")}.</p>}
+      {busy.length === 0 ? (
+        <Empty icon={<IconPulse size={28} />} title="Ninguém mexeu em arquivos nesse período" text="Troque o período ou a pasta para ver mais." />
+      ) : (
+        <>
+          <WorkLanes people={busy.map((p) => ({ key: p.key, name: nameOf(p.key, devices, myName), d: p.d }))} />
+          <section aria-label="Em que trabalharam">
+            <div className="section-head">
+              <h2>Em que trabalharam</h2>
+              <p className="sub">Os arquivos mais mexidos de cada um.</p>
+              <button className="btn" onClick={copy}><IconCopy /> Copiar resumo</button>
+            </div>
+            <div className="panel">
+              {busy.map((p) => (
+                <PersonWork key={p.key} d={p.d} name={nameOf(p.key, devices, myName)} devices={devices} latest={p.latest} onAll={() => onPick(p.key)} />
+              ))}
+            </div>
+          </section>
+        </>
+      )}
+      {quiet.length > 0 && <p className="sub">Sem mudanças nesse período: {quiet.join(", ")}.</p>}
+      <p className="sub">Para ver “Bruno” no lugar do nome técnico, abra Computadores e use Dar o nome de quem usa… no menu dele.</p>
     </div>
   );
 }

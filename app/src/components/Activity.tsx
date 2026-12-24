@@ -8,7 +8,7 @@ import { PERIODS, collapseRuns, deletionBursts, filterActivity, groupByDay, name
 import { relativeTime } from "../lib/format";
 import { motionTokens, springs } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
-import { Empty, IconPulse, Tabs } from "./ui";
+import { Empty, IconAlert, IconPulse, IconSearch, Mark, Tabs } from "./ui";
 import { PeopleDigest } from "./People";
 
 const LIMIT = 2000;
@@ -85,10 +85,10 @@ function FileActivity({ overview }: { overview: Overview }) {
               const full = a.whoKey === "local" ? "local" : overview.devices.find((d) => d.id.startsWith(a.whoKey))?.id ?? a.whoKey;
               return (
                 <button key={`${a.whoKey}-${a.to}`} className="alert-row" onClick={() => setF({ ...f, who: full })}>
-                  <span className="alert-mark" aria-hidden="true">!</span>
+                  <span className="alert-mark"><IconAlert /></span>
                   <span className="grow">
                     <strong className="block">{name} apagou {a.count} arquivos em seguida</strong>
-                    <span className="sub small block">Exclusão em massa · {relativeTime(a.to)} · toque para ver</span>
+                    <span className="sub small block">{relativeTime(a.to)}. Ver o que foi apagado.</span>
                   </span>
                 </button>
               );
@@ -138,7 +138,7 @@ function FileActivity({ overview }: { overview: Overview }) {
         )
       ) : (
       <>
-      <section className="panel activity-people" aria-label="Mudanças por computador">
+      <section className="activity-people" aria-label="Mudanças por computador">
         {who.map((w) => {
           const key = w.id === "local" ? "local" : w.id.slice(0, 7);
           const t = tally.get(key);
@@ -165,6 +165,7 @@ function FileActivity({ overview }: { overview: Overview }) {
       <section className="panel activity" aria-label="Mudanças nos arquivos">
         <div className="table-tools activity-tools">
           <label className="search">
+            <IconSearch />
             <input value={f.query} onChange={(e) => setF({ ...f, query: e.target.value })} placeholder="Buscar arquivo" aria-label="Buscar arquivo" />
           </label>
         </div>
@@ -181,7 +182,7 @@ function FileActivity({ overview }: { overview: Overview }) {
           <div className="activity-days">
             {groups.map((g) => (
               <div key={g.label} className="activity-day">
-                <h3 className="side-title">{g.label}</h3>
+                <h3>{g.label}</h3>
                 <ul className="activity-list">
                   <AnimatePresence initial={false}>
                     {runsOf(g.items).map(({ entry: e, count, from }) => (
@@ -223,7 +224,7 @@ function ActionLog() {
   if (list === null) return <p className="sub">Carregando…</p>;
   if (list.length === 0) return <Empty icon={<IconPulse size={28} />} title="Nenhuma ação registrada" text="Aprovações, compartilhamentos, convites e desconexões feitos neste computador aparecem aqui." />;
   return (
-    <section className="panel" aria-label="Ações neste computador">
+    <section className="panel activity" aria-label="Ações neste computador">
       <ul className="activity-list audit-list">
         {list.slice(0, 500).map((e, i) => (
           <li key={`${e.at}-${i}`}>
@@ -248,7 +249,7 @@ export function ActivityView({ overview }: { overview: Overview }) {
       <header className="hero">
         <div className="grow">
           <h1>Atividade</h1>
-          <p className="hero-sub">Quem mudou o quê, e quando, nas pastas sincronizadas. E o que foi feito pelo app neste computador.</p>
+          <p className="hero-sub">Quem mudou o quê, e quando, nas pastas sincronizadas.</p>
         </div>
         <Tabs
           label="Tipo de atividade"
@@ -285,7 +286,7 @@ export function SecurityChecklist() {
         <ul className="checks">
           {checks.map((c) => (
             <li key={c.id} className={c.ok === true ? "check-ok" : c.ok === false ? "check-bad" : "check-unknown"}>
-              <span className="check-mark" aria-hidden="true">{c.ok === true ? "✓" : c.ok === false ? "!" : "?"}</span>
+              <Mark kind={c.ok === true ? "ok" : c.ok === false ? "error" : "unknown"} />
               <span className="grow">
                 <span className="block">{c.title}</span>
                 <span className="muted small block">{c.detail}</span>

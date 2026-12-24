@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import type { Overview, View } from "../types";
 import { idGroups, looksLikeId, pairingStage, type PairingStage } from "../lib/pairing";
 import { shortId } from "../lib/format";
+import { parseInviteTag } from "../lib/invite";
 import { motionTokens } from "../lib/motion-tokens";
 import { useToast } from "./Toasts";
 import { IconCopy, IconPlus, Tabs } from "./ui";
@@ -208,7 +209,7 @@ export function ConnectGuide({ overview, onChanged, onAddFolder, go }: { overvie
           {stage === "approveHere" ? (
             <>
               <p className="step-text">
-                {overview.pendingDevices[0].name || "Um computador"} pediu para se conectar. Confira se o ID começa com{" "}
+                {parseInviteTag(overview.pendingDevices[0].name).name || "Um computador"} pediu para se conectar. Confira se o ID começa com{" "}
                 <b>{shortId(overview.pendingDevices[0].deviceId)}</b> (no outro computador, em Computadores) e aprove.
               </p>
               <button className="btn btn-primary" onClick={() => go("pending")}>Ver o pedido</button>
@@ -296,7 +297,7 @@ export function HelpView({ go }: { go: (v: View) => void }) {
         </div>
       </header>
 
-      <section className="panel help-flow">
+      <section className="help-flow">
         <h2>Em três passos</h2>
         <ol className="flow">
           <li>
@@ -316,19 +317,17 @@ export function HelpView({ go }: { go: (v: View) => void }) {
         </ol>
       </section>
 
-      <section className="panel faq">
+      <section className="faq">
         <h2>Dúvidas comuns</h2>
-        <dl>
-          {FAQ.map((f) => (
-            <div key={f.q}>
-              <dt>{f.q}</dt>
-              <dd>{f.a}</dd>
-            </div>
-          ))}
-        </dl>
+        {FAQ.map((f) => (
+          <details key={f.q}>
+            <summary>{f.q}</summary>
+            <p>{f.a}</p>
+          </details>
+        ))}
       </section>
 
-      <section className="panel keys">
+      <section className="keys">
         <h2>Atalhos de teclado</h2>
         <dl className="key-list">
           <div><dt><kbd>1</kbd>–<kbd>6</kbd></dt><dd>Trocar de tela</dd></div>

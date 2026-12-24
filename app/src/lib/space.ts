@@ -29,42 +29,6 @@ export function folderState(folders: FolderView[]): FolderState {
   return "upToDate";
 }
 
-/** One honest sentence about the link: connection and folders, separately. */
-export function linkSummary(o: Overview, role: Role = "personal", conflicts = 0): string {
-  const other = others(o.devices.length, role);
-  if (o.devices.length === 0) return "Nenhum outro computador pareado ainda.";
-  const live = o.devices.filter((d) => d.connected && !d.paused);
-  if (live.length === 0) {
-    return o.devices.some((d) => d.lastSeen) ? `Esperando ${other} ficar online para continuar.` : `Esperando ${other} aprovar o pedido.`;
-  }
-  const moving = live.some((d) => d.inRate >= 1 || d.outRate >= 1);
-  const paused = o.folders.filter((f) => f.health.kind === "paused").length;
-  // A file with two versions is not "em dia", even when the folder itself is synced.
-  if (conflicts > 0 && folderState(o.folders) !== "error") {
-    return conflicts === 1 ? "Conectados. Um arquivo tem duas versões esperando sua escolha." : `Conectados. ${conflicts} arquivos têm duas versões esperando sua escolha.`;
-  }
-  switch (folderState(o.folders)) {
-    case "none":
-      return "Conectados. Falta escolher uma pasta para sincronizar.";
-    case "error":
-      return "Conectados, mas uma pasta parou com erro.";
-    case "syncing":
-      return moving ? "Conectados. Trocando arquivos agora." : "Conectados. Verificando e atualizando as pastas.";
-    case "waiting":
-      return "Conectados. Há pastas aguardando atualização.";
-    case "paused":
-      return "Conectados. As pastas estão pausadas.";
-    case "upToDate":
-      if (moving) return "Conectados. Trocando arquivos agora.";
-      {
-        const behind = behindComputers(o);
-        if (behind.some((b) => b.why === "sending")) return "Conectados. Em dia aqui; enviando as últimas mudanças.";
-        if (behind.length > 0) return `Conectados. Em dia aqui; ${notConfirmed(behind)[0]}`;
-      }
-      return paused > 0 ? `Conectados. As pastas ativas estão em dia (${paused} pausada${paused > 1 ? "s" : ""}).` : "Conectados e com as pastas em dia.";
-  }
-}
-
 /** One sentence per reason a computer has not confirmed (none of them "sending"). */
 function notConfirmed(behind: Behind[]): string[] {
   const out: string[] = [];
@@ -103,7 +67,7 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal", he
     const n = conflicts <= 5 ? NUM[conflicts] : String(conflicts);
     return {
       title: conflicts === 1 ? "Um arquivo precisa de você." : `${n} arquivos precisam de você.`,
-      sub: "Foram alterados em mais de um computador. As duas versões foram guardadas: escolha qual manter.",
+      sub: `${conflicts === 1 ? "Ele foi alterado" : "Eles foram alterados"} em mais de um computador. As duas versões foram guardadas: escolha qual manter.`,
       next: conflicts === 1 ? "conflict" : "conflicts",
     };
   }
@@ -175,32 +139,6 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal", he
   }
 }
 
-export interface Totals {
-  folders: number;
-  bytes: number;
-  down: number;
-  up: number;
-  /** Name of the peer sending the most right now ("" when idle). */
-  downFrom: string;
-  upTo: string;
-}
-
-export function totals(o: Overview): Totals {
-  const live = o.devices.filter((d) => d.connected && !d.paused);
-  const top = (k: "inRate" | "outRate") => {
-    const d = [...live].sort((a, b) => b[k] - a[k])[0];
-    return d && d[k] >= 1 ? d.name || d.id.split("-")[0] : "";
-  };
-  return {
-    folders: o.folders.length,
-    bytes: o.folders.reduce((n, f) => n + f.globalBytes, 0),
-    down: live.reduce((n, d) => n + d.inRate, 0),
-    up: live.reduce((n, d) => n + d.outRate, 0),
-    downFrom: top("inRate"),
-    upTo: top("outRate"),
-  };
-}
-
 export interface Transfer {
   folder: FolderView;
   percent: number;
@@ -235,16 +173,6 @@ export function filterFolders(list: FolderView[], tab: FolderTab, query: string)
     if (tab === "upToDate" && k !== "upToDate") return false;
     return !q || fold(f.label).includes(q) || fold(f.path).includes(q);
   });
-}
-
-export function displayName(user: string): string {
-  const parts = user.split(/[._\-\s]+/).filter(Boolean);
-  if (parts.length === 0) return "Você";
-  return parts.map((p) => p[0].toUpperCase() + p.slice(1)).join(" ");
-}
-
-export function initial(user: string): string {
-  return user.trim() ? user.trim()[0].toUpperCase() : "?";
 }
 
 export function osLabel(os: string): string {

@@ -2,16 +2,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import type { FolderConflicts, FolderView, Profile, Role, Snapshot, View, Workspace } from "./types";
 import { totalConflicts } from "./lib/conflicts";
-import { motionTokens } from "./lib/motion-tokens";
-import { useSafeMotion } from "./hooks/useSafeMotion";
 import { AddFolder } from "./components/AddFolder";
 import { arrivals, arrivalText, namesList } from "./lib/team";
 import { IgnoreEditor } from "./components/IgnoreEditor";
 import { VersioningEditor } from "./components/VersioningEditor";
-import { Preferences, Sidebar, Topbar, VIEW_KEYS } from "./components/Shell";
+import { Preferences, Sidebar, VIEW_KEYS } from "./components/Shell";
 import { ComputersView, FoldersView, OverviewView, PendingView, type Actions } from "./components/Views";
 import { HelpView } from "./components/Guide";
 import { ActivityView } from "./components/Activity";
@@ -29,27 +27,38 @@ function Skeleton() {
   return (
     <div className="view" aria-busy="true" aria-label="Conectando ao Syncthing local">
       <div className="sk sk-title" />
-      <div className="stats">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="stat"><div className="sk sk-line short" /><div className="sk sk-big" /></div>
-        ))}
+      <div className="sk sk-map" />
+      <div className="panel sk-card">
+        {[0, 1, 2].map((i) => <div key={i} className="sk sk-line" />)}
       </div>
-      <div className="panel sk-card"><div className="sk sk-line" /><div className="sk sk-line short" /></div>
-      <div className="panel sk-card"><div className="sk sk-line" /><div className="sk sk-bar" /><div className="sk sk-line short" /></div>
     </div>
   );
 }
 
-function Problem({ title, message }: { title: string; message: string }) {
+function Stopped({ message, onRetry }: { message: string; onRetry: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    try {
+      await onRetry();
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="view">
       <header className="hero">
         <div className="grow">
-          <p className="eyebrow">SERVIÇO</p>
-          <h1>{title}</h1>
-          <p className="muted">{message}</p>
+          <h1>A sincronização está parada.</h1>
+          <p className="hero-sub">Seus arquivos continuam neste computador e podem ser usados. O serviço reinicia sozinho e esta tela se atualiza quando ele voltar.</p>
         </div>
+        <button className="btn btn-primary" onClick={retry} disabled={busy}>{busy ? "Verificando…" : "Verificar agora"}</button>
       </header>
+      <section className="panel stopped">
+        <h2>O que o app recebeu ao tentar falar com o Syncthing</h2>
+        <p className="muted">{message}</p>
+        <p className="muted">Se continuar assim por alguns minutos, reinicie o computador.</p>
+      </section>
     </div>
   );
 }
@@ -67,7 +76,6 @@ function AppShell() {
   const role = ws.role;
   const [conflicts, setConflicts] = useState<FolderConflicts[]>([]);
   const toast = useToast();
-  const m = useSafeMotion(motionTokens.distance.sm);
 
   // Polls, events and post-action refreshes overlap; only the newest
   // request may update state (an older, slower one must not undo it).
@@ -193,41 +201,29 @@ function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [modalOpen, overview, refreshAll]);
 
-  // One key per screen: switching views crossfades, data updates don't.
+  // One key per screen: switching views moves the content in, data updates don't.
   const screen = overview || view === "help" ? view : state;
 
   return (
     <WorkspaceContext.Provider value={{ ws, reload: reloadWs }}>
     <RoleContext.Provider value={role}>
     <div className="shell">
-      <Sidebar overview={overview} profile={profile} view={view} conflicts={nConflicts} onSelect={setView} onPreferences={() => setPrefs(true)} />
+      <Sidebar overview={overview} profile={profile} view={view} conflicts={nConflicts} onSelect={setView} onPreferences={() => setPrefs(true)} onRefresh={refreshAll} status={state} />
       <div className="main-col">
-        <Topbar view={view} onRefresh={refreshAll} />
         <main>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={screen}
-              initial={{ opacity: 0, y: m.reduce ? 0 : motionTokens.distance.xs }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: motionTokens.duration.fast, ease: motionTokens.easing.smooth }}
-            >
-              {state === "loading" && view !== "help" && <Skeleton />}
-              {snap?.status === "notInstalled" && view !== "help" && <SetupView onReady={refreshAll} />}
-              {snap?.status === "notRunning" && view !== "help" && (
-                <Problem
-                  title="O Syncthing local não está respondendo."
-                  message={`${snap.message} — o serviço reinicia sozinho; esta tela se atualiza quando ele voltar.`}
-                />
-              )}
-              {overview && view === "overview" && <OverviewView overview={overview} profile={profile} conflicts={conflicts} actions={actions} />}
-              {overview && view === "folders" && <FoldersView overview={overview} actions={actions} />}
-              {overview && view === "computers" && <ComputersView overview={overview} profile={profile} actions={actions} />}
-              {overview && view === "activity" && <ActivityView overview={overview} />}
-              {overview && view === "pending" && <PendingView overview={overview} conflicts={conflicts} actions={actions} />}
-              {view === "help" && <HelpView go={setView} />}
-            </motion.div>
-          </AnimatePresence>
+          {/* CSS, and never from opacity 0: the screen must be readable even if
+              the animation is late (slow PC, window opened in background). */}
+          <div key={screen} className="screen">
+            {state === "loading" && view !== "help" && <Skeleton />}
+            {snap?.status === "notInstalled" && view !== "help" && <SetupView onReady={refreshAll} />}
+            {snap?.status === "notRunning" && view !== "help" && <Stopped message={snap.message} onRetry={refreshAll} />}
+            {overview && view === "overview" && <OverviewView overview={overview} profile={profile} conflicts={conflicts} actions={actions} />}
+            {overview && view === "folders" && <FoldersView overview={overview} conflicts={conflicts} actions={actions} />}
+            {overview && view === "computers" && <ComputersView overview={overview} profile={profile} actions={actions} />}
+            {overview && view === "activity" && <ActivityView overview={overview} />}
+            {overview && view === "pending" && <PendingView overview={overview} conflicts={conflicts} actions={actions} />}
+            {view === "help" && <HelpView go={setView} />}
+          </div>
         </main>
       </div>
       <AnimatePresence>

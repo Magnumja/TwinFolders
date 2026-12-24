@@ -82,7 +82,7 @@ export function Pending({ overview, onChange }: { overview: Overview; onChange: 
           <motion.article key={d.deviceId} className="card row pending" {...item}>
             <div className="grow">
               <strong>{tag.name || "Um computador sem nome"}</strong> quer se conectar
-              {invited && <span className="badge badge-ok">Convidado · {invites.matches[d.deviceId]}</span>}
+              {invited && <span className="badge badge-ok">Convidado, {invites.matches[d.deviceId]}</span>}
               {!invited && tag.code && <span className="badge badge-warn">Convite vencido ou já usado</span>}
               {!invited && !tag.code && role === "hub" && <span className="badge badge-warn">Sem convite</span>}
               {d.address && <span className="sub"> {({ Tailscale: "pelo Tailscale", "Rede local": "pela rede local", Internet: "pela internet" } as Record<string, string>)[connectionKind(d.address)] ?? ""}</span>}

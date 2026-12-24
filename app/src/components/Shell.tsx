@@ -2,13 +2,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import type { Overview, Profile, View } from "../types";
-import { displayName, initial } from "../lib/space";
+import type { Overview, Profile, Snapshot, View } from "../types";
+import { ROLE_LABEL } from "../lib/team";
 import { springs } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
 import { linkState } from "./LinkCard";
 import { Modal } from "./Modal";
-import { IconFolder, IconGear, IconGrid, IconHelp, IconInbox, IconMonitor, IconPulse, IconRefresh, IconShield, SwapText } from "./ui";
+import { IconFolder, IconGear, IconGrid, IconHelp, IconInbox, IconMonitor, IconPulse, IconRefresh, IconShield } from "./ui";
 import type { Role } from "../types";
 import { RolePicker, useRole } from "./Team";
 import { useWorkspace } from "./Invite";
@@ -72,6 +72,8 @@ export function Sidebar({
   conflicts,
   onSelect,
   onPreferences,
+  onRefresh,
+  status = "loading",
 }: {
   overview: Overview | null;
   profile: Profile | null;
@@ -79,24 +81,27 @@ export function Sidebar({
   conflicts: number;
   onSelect: (v: View) => void;
   onPreferences: () => void;
+  onRefresh?: () => Promise<void>;
+  /** Without an overview nothing is known about the pairing, so the brand line says why. */
+  status?: "loading" | Snapshot["status"];
 }) {
   const role = useRole();
   const { ws } = useWorkspace();
   const link = overview ? linkState(overview.devices) : "none";
-  const linkText = { flow: "Trocando arquivos", on: "Conectados", off: "Sem conexão agora", none: "Ainda não pareado" }[link];
+  const linkText = overview
+    ? { flow: "Trocando arquivos", on: "Conectados", off: "Sem conexão agora", none: "Ainda não pareado" }[link]
+    : { loading: "Verificando", ok: "Verificando", notInstalled: "Falta preparar", notRunning: "Fora do ar" }[status];
   // The attention count holds only decisions this computer may take: a team computer cannot approve computers.
   const pending = overview ? (role === "member" ? 0 : overview.pendingDevices.length) + overview.pendingFolders.length + conflicts : 0;
-  const user = profile?.user ?? "";
   return (
     <aside className="sidebar">
       <div className="side-brand">
-        <img src="/logo-mark.svg" alt="" width={34} height={22} />
-        <span>
+        <img src="/logo-mark.svg" alt="" width={36} height={24} />
+        <span className="grow">
           <strong>TwinFolders</strong>
-          <span className={`brand-status brand-status-${link}`}>
-            <span className="space-link" aria-hidden="true" /> {linkText}
-          </span>
+          <span className={`brand-status brand-status-${link}`}>{linkText}</span>
         </span>
+        {onRefresh && <RefreshButton onRefresh={onRefresh} />}
       </div>
 
       <nav aria-label="Seções">
@@ -112,38 +117,40 @@ export function Sidebar({
       <div className="side-foot">
         {role === "member" ? (
           <div className="privacy privacy-member" role="note" tabIndex={0}>
-            <IconShield size={20} />
+            <IconShield size={18} />
             <strong>Computador do escritório</strong>
             <span>A central{ws.hubName ? ` (${ws.hubName})` : ""} vê a atividade das pastas sincronizadas — quem muda o quê, e quando. O resto deste computador nunca é visto.</span>
           </div>
         ) : (
           <div className="privacy">
-            <IconShield size={20} />
+            <IconShield size={18} />
             <strong>Só entre seus computadores.</strong>
             <span>Seus arquivos viajam direto. Sem nuvem de terceiros.</span>
           </div>
         )}
         <ul className="nav">
           <NavItem view="help" current={view} icon={<IconHelp />} onSelect={onSelect} />
+          <li>
+            <button className="nav-item" onClick={onPreferences} title="Preferências">
+              <span className="nav-icon"><IconGear /></span>
+              <span className="nav-label">Preferências</span>
+            </button>
+          </li>
         </ul>
-        <button className="nav-item" onClick={onPreferences} title="Preferências">
-          <span className="nav-icon"><IconGear /></span>
-          <span className="nav-label">Preferências</span>
-        </button>
         <div className="me">
-          <span className="avatar">{initial(user)}</span>
-          <span className="grow">
-            <strong className="ellipsis">{displayName(user)}</strong>
-            <span className="ellipsis">em {overview?.myName || "este computador"}</span>
+          <strong className="ellipsis" title={overview?.myName}>{overview?.myName || "Este computador"}</strong>
+          <span>
+            {ROLE_LABEL[role].title}
+            {profile && <small>v{profile.version}</small>}
           </span>
-          {profile && <small className="muted">v{profile.version}</small>}
         </div>
       </div>
     </aside>
   );
 }
 
-export function Topbar({ view, onRefresh }: { view: View; onRefresh: () => Promise<void> }) {
+/** The panel refreshes itself; this is for whoever wants to be sure. */
+function RefreshButton({ onRefresh }: { onRefresh: () => Promise<void> }) {
   const [spinning, setSpinning] = useState(false);
   const m = useSafeMotion();
   const refresh = async () => {
@@ -155,23 +162,15 @@ export function Topbar({ view, onRefresh }: { view: View; onRefresh: () => Promi
     }
   };
   return (
-    <div className="topbar">
-      <nav className="crumbs" aria-label="Você está em">
-        <span className="muted">Meu espaço</span>
-        <span className="crumb-sep" aria-hidden="true">/</span>
-        <SwapText swapKey={view}>{VIEW_TITLE[view]}</SwapText>
-      </nav>
-      <span className="spacer" />
-      <button className="icon-btn round" onClick={refresh} aria-label="Verificar agora" aria-keyshortcuts="R" title="Verificar agora (R). O painel já se atualiza sozinho.">
-        <motion.span
-          style={{ display: "grid" }}
-          animate={spinning && !m.reduce ? { rotate: 360 } : { rotate: 0 }}
-          transition={spinning ? { duration: 0.6, ease: "linear" } : { duration: 0 }}
-        >
-          <IconRefresh />
-        </motion.span>
-      </button>
-    </div>
+    <button className="icon-btn" onClick={refresh} aria-label="Verificar agora" aria-keyshortcuts="R" title="Verificar agora (R). O painel já se atualiza sozinho.">
+      <motion.span
+        style={{ display: "grid" }}
+        animate={spinning && !m.reduce ? { rotate: 360 } : { rotate: 0 }}
+        transition={spinning ? { duration: 0.6, ease: "linear" } : { duration: 0 }}
+      >
+        <IconRefresh size={16} />
+      </motion.span>
+    </button>
   );
 }
 

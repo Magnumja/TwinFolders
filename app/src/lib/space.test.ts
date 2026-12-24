@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeTransfer, beamSeconds, connectionKind, displayName, folderState, folderSummary, filterFolders, hero, initial, linkSummary, osLabel, totals } from "./space";
+import { activeTransfer, beamSeconds, connectionKind, folderState, folderSummary, filterFolders, hero, osLabel } from "./space";
 import type { DeviceView, FolderView, Overview } from "../types";
 
 const dev = (p: Partial<DeviceView>): DeviceView => ({
@@ -29,29 +29,16 @@ describe("connection is not synchronization", () => {
   const on = dev({}); // connected, no traffic
   it("never calls a connected-but-idle link 'up to date' unless the folders are", () => {
     const waiting = ov({ devices: [on], folders: [folder({ health: { kind: "waitingForPeer" } })] });
-    expect(linkSummary(waiting)).toBe("Conectados. Há pastas aguardando atualização.");
     expect(hero(waiting, 0).title).toBe("Conectados. Há pastas aguardando atualização.");
     const syncing = ov({ devices: [on], folders: [folder({ health: { kind: "syncing", percent: 40 } as FolderView["health"] })] });
-    expect(linkSummary(syncing)).toBe("Conectados. Verificando e atualizando as pastas.");
     expect(hero(syncing, 0).title).toBe("Sincronizando suas pastas.");
     const paused = ov({ devices: [on], folders: [folder({ health: { kind: "paused" } })] });
-    expect(linkSummary(paused)).toBe("Conectados. As pastas estão pausadas.");
     expect(hero(paused, 0).title).toBe("Suas pastas estão pausadas.");
   });
 
   it("says 'em dia' only when every active folder is", () => {
     const ok = ov({ devices: [on], folders: [folder({})] });
-    expect(linkSummary(ok)).toBe("Conectados e com as pastas em dia.");
     expect(hero(ok, 0).title).toBe("Tudo em dia.");
-    const mixed = ov({ devices: [on], folders: [folder({}), folder({ id: "g", health: { kind: "paused" } })] });
-    expect(linkSummary(mixed)).toBe("Conectados. As pastas ativas estão em dia (1 pausada).");
-    expect(linkSummary(ov({ devices: [dev({ outRate: 500 })], folders: [folder({})] }))).toBe("Conectados. Trocando arquivos agora.");
-  });
-
-  it("does not call a link 'em dia' while a file waits for a choice", () => {
-    const ok = ov({ devices: [on], folders: [folder({})] });
-    expect(linkSummary(ok, "personal", 1)).toBe("Conectados. Um arquivo tem duas versões esperando sua escolha.");
-    expect(linkSummary(ok, "personal", 3)).toBe("Conectados. 3 arquivos têm duas versões esperando sua escolha.");
   });
 
   it("puts a pending decision ahead of a routine 'em dia'", () => {
@@ -94,7 +81,6 @@ describe("connection is not synchronization", () => {
     });
     const notAccepted = ov({ devices: [pc], folders: [folder({ peers: [{ deviceId: "W-1", name: "PC-de-Casa", connected: true, completion: null, accepted: false }] })] });
     expect(hero(notAccepted, 0, "personal", "neste Mac").sub).toBe("PC-de-Casa ainda não aceitou a pasta: abra Pendências lá para aceitá-la.");
-    expect(linkSummary(notAccepted, "personal")).toBe("Conectados. Em dia aqui; PC-de-Casa ainda não aceitou a pasta: abra Pendências lá para aceitá-la.");
   });
 
   it("a central with no computers still puts its first request first", () => {
@@ -118,22 +104,8 @@ describe("connection is not synchronization", () => {
   });
 
   it("treats an offline computer as a calm wait, and ranks folder states", () => {
-    expect(linkSummary(ov({ devices: [dev({ connected: false, lastSeen: "2026-11-16T10:00:00Z" })] }))).toBe("Esperando o outro computador ficar online para continuar.");
-    expect(linkSummary(ov({ devices: [dev({ connected: false })] }))).toBe("Esperando o outro computador aprovar o pedido.");
     expect(folderState([])).toBe("none");
     expect(folderState([folder({ health: { kind: "error", message: "x" } }), folder({ health: { kind: "syncing", percent: 1 } as FolderView["health"] })])).toBe("error");
-  });
-});
-
-describe("totals", () => {
-  it("sums folders, bytes and live rates, naming who sends", () => {
-    const t = totals(
-      ov({
-        devices: [dev({ inRate: 1000, outRate: 10 }), dev({ id: "B", name: "Velho", connected: false, inRate: 5 })],
-        folders: [folder({ globalBytes: 100 }), folder({ globalBytes: 50 })],
-      }),
-    );
-    expect(t).toEqual({ folders: 2, bytes: 150, down: 1000, up: 10, downFrom: "Windows PC", upTo: "Windows PC" });
   });
 });
 
@@ -168,12 +140,7 @@ describe("filterFolders", () => {
 });
 
 describe("profile helpers", () => {
-  it("formats the account name and OS", () => {
-    expect(displayName("magnum")).toBe("Magnum");
-    expect(displayName("ana.paula")).toBe("Ana Paula");
-    expect(displayName("")).toBe("Você");
-    expect(initial("magnum")).toBe("M");
-    expect(initial("")).toBe("?");
+  it("names the OS", () => {
     expect(osLabel("macos")).toBe("macOS");
     expect(osLabel("windows")).toBe("Windows");
     expect(osLabel("linux")).toBe("Linux");

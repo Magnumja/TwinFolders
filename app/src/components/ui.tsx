@@ -9,6 +9,25 @@ export function Dot({ tone }: { tone: Tone }) {
   return <span className={`dot dot-${tone}`} aria-hidden="true" />;
 }
 
+export type MarkKind = "ok" | "busy" | "off" | "wait" | "unknown" | "paused" | "error" | "none";
+
+/** State as a shape first, colour second: it reads the same without colour. */
+export function Mark({ kind, percent = 0 }: { kind: MarkKind; percent?: number }) {
+  const arc = Math.max(8, Math.min(100, percent)); // a sliver stays visible at 0%
+  return (
+    <svg className={`mark mark-${kind}`} viewBox="0 0 16 16" width="16" height="16" fill="none" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {kind === "ok" && <><circle cx="8" cy="8" r="7" className="mark-fill" /><path d="m5 8.2 2.1 2.1L11 6.2" className="mark-ink" /></>}
+      {kind === "error" && <><circle cx="8" cy="8" r="7" className="mark-fill" /><path d="M8 4.6v4M8 11.2v.01" className="mark-ink" /></>}
+      {kind === "busy" && <><circle cx="8" cy="8" r="6" className="mark-track" /><circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="2.4" pathLength="100" strokeDasharray={`${arc} 100`} transform="rotate(-90 8 8)" /></>}
+      {kind === "off" && <circle cx="8" cy="8" r="6" stroke="currentColor" strokeDasharray="2.6 3.1" />}
+      {kind === "wait" && <><circle cx="8" cy="8" r="6.2" stroke="currentColor" /><path d="M8 4.8V8l2 1.4" stroke="currentColor" /></>}
+      {kind === "unknown" && <><circle cx="8" cy="8" r="6.2" stroke="currentColor" /><path d="M6.4 6.4a1.7 1.7 0 0 1 3.3.5c0 1.1-1.7 1.3-1.7 2.2M8 11.3v.01" stroke="currentColor" /></>}
+      {kind === "paused" && <><circle cx="8" cy="8" r="6.2" stroke="currentColor" /><path d="M6.5 6v4M9.5 6v4" stroke="currentColor" /></>}
+      {kind === "none" && <path d="M5 8h6" stroke="currentColor" />}
+    </svg>
+  );
+}
+
 export interface TabItem<T extends string> {
   id: T;
   label: ReactNode;
@@ -132,12 +151,9 @@ export const IconRefresh = ({ size = 18 }: IconProps) => svg(size, <><path d="M2
 export const IconSearch = ({ size = 16 }: IconProps) => svg(size, <><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></>);
 export const IconPlus = ({ size = 16 }: IconProps) => svg(size, <path d="M12 5v14M5 12h14" />);
 export const IconMore = ({ size = 18 }: IconProps) => svg(size, <><circle cx="6" cy="12" r="0.8" /><circle cx="12" cy="12" r="0.8" /><circle cx="18" cy="12" r="0.8" /></>);
-export const IconDown = ({ size = 16 }: IconProps) => svg(size, <path d="M12 5v14m-5-5 5 5 5-5" />);
-export const IconUp = ({ size = 16 }: IconProps) => svg(size, <path d="M12 19V5m-5 5 5-5 5 5" />);
-export const IconLayers = ({ size = 16 }: IconProps) => svg(size, <><path d="m12 4 8 4-8 4-8-4z" /><path d="m4 12 8 4 8-4M4 16l8 4 8-4" /></>);
-export const IconSwap = ({ size = 22 }: IconProps) => svg(size, <path d="M4 9h14l-3.5-3.5M20 15H6l3.5 3.5" />);
 export const IconCopy = ({ size = 14 }: IconProps) => svg(size, <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>);
 export const IconLock = ({ size = 14 }: IconProps) => svg(size, <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>);
 export const IconHelp = ({ size = 18 }: IconProps) => svg(size, <><circle cx="12" cy="12" r="8.5" /><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17h.01" /></>);
 export const IconPulse = ({ size = 18 }: IconProps) => svg(size, <path d="M3 12h4l2.5-6 5 12 2.5-6h4" />);
+export const IconClose = ({ size = 18 }: IconProps) => svg(size, <path d="m6.5 6.5 11 11M17.5 6.5l-11 11" />);
 export const IconAlert = ({ size = 18 }: IconProps) => svg(size, <><path d="M12 4 2.5 20h19z" /><path d="M12 10v4M12 17h.01" /></>);

@@ -80,7 +80,7 @@ describe("Pending on the central", () => {
         <Pending overview={overview} onChange={() => {}} />
       </RoleContext.Provider>,
     );
-    expect(await ui.findByText("Convidado · K7Q2-9XPM")).toBeTruthy();
+    expect(await ui.findByText("Convidado, K7Q2-9XPM")).toBeTruthy();
     expect(ui.getByText("note-ana")).toBeTruthy(); // tag hidden from the name
     expect(ui.getByText("Sem convite")).toBeTruthy();
   });

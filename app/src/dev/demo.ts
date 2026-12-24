@@ -3,7 +3,7 @@
 // import.meta.env.DEV is true AND the URL has ?demo=, so production builds
 // never include it. Names and files are fictional.
 //
-//   ?demo=personal|hub|member  &state=ok|syncing|waiting|paused|offline|error|conflict|pending|empty|joining|first (no computers yet)|first-request (no computers, one request arriving)|unknown (no answer about a folder)|not-accepted (folder not accepted yet)|arriving (a folder finishes arriving after ~6 s)
+//   ?demo=personal|hub|member  &state=ok|syncing|waiting|paused|offline|error|conflict|pending|empty|joining|first (no computers yet)|first-request (no computers, one request arriving)|unknown (no answer about a folder)|not-accepted (folder not accepted yet)|setup (Syncthing missing)|down (Syncthing not answering)|arriving (a folder finishes arriving after ~6 s)
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { ActivityEntry, FolderConflicts, FolderView, Overview, Role } from "../types";
 
@@ -141,6 +141,7 @@ export function installDemo(search: string) {
     (cmd, args) => {
       switch (cmd) {
         case "get_overview": {
+          if (state === "setup") return { status: "notInstalled", message: "" };
           if (state === "down") return { status: "notRunning", message: "O serviço não respondeu." };
           // "arriving": the first peer is still receiving Contratos for a few seconds, then has it.
           if (state !== "arriving") return { status: "ok", overview };

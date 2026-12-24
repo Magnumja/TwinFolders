@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+// Bundled, so it works offline and looks the same on Mac and Windows.
+import "@fontsource-variable/figtree/wght.css";
 import "./styles.css";
 
 // Development only: ?demo=personal|hub|member renders the real UI with sample

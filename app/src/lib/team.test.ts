@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceView, FolderView, Overview } from "../types";
-import { arrivals, arrivalText, behindComputers, folderReach, foldersByDevice, namesList, others, peerStatus, reachAnswer, reachText, sharedWith, teamLine, validSelection } from "./team";
+import { arrivals, arrivalText, behindComputers, folderReach, foldersByDevice, namesList, others, peerCell, peerStatus, reachAnswer, reachText, sharedWith, teamLine, validSelection } from "./team";
 
 const dev = (id: string, name: string, connected = true): DeviceView => ({ id, name, connected, paused: false, address: "", lastSeen: null, inRate: 0, outRate: 0 });
 const folder = (id: string, peers: string[]): FolderView =>
@@ -127,5 +127,23 @@ describe("arrivals", () => {
 
   it("counts a computer that comes back and catches up", () => {
     expect(arrivals([f([p("PC", 80, false)])], [f([p("PC", 100)])])[0].names).toEqual(["PC"]);
+  });
+});
+
+describe("peerCell", () => {
+  const cell = (over: Partial<FolderView["peers"][number]>, health: FolderView["health"] = { kind: "upToDate" }) =>
+    peerCell({ id: "f", label: "F", path: "", health, needBytes: 0, globalBytes: 0, lastSync: null, peers: [{ deviceId: "A", name: "a", connected: true, completion: 100, accepted: true, ...over }] }, "A");
+
+  it("says 'em dia' only for a connected computer at 100%", () => {
+    expect(cell({})).toMatchObject({ kind: "ok", text: "Em dia" });
+    expect(cell({ connected: false })).toMatchObject({ kind: "off", text: "Sem confirmação" });
+    expect(cell({ completion: null })).toMatchObject({ kind: "unknown" });
+    expect(cell({ accepted: false })).toMatchObject({ kind: "wait", text: "Falta aceitar" });
+    expect(cell({ completion: 99.9 })).toMatchObject({ kind: "busy", text: "Recebendo 99%" });
+  });
+
+  it("claims nothing for a paused folder or a computer that does not get it", () => {
+    expect(cell({}, { kind: "paused" })).toMatchObject({ kind: "paused" });
+    expect(peerCell({ id: "f", label: "F", path: "", health: { kind: "upToDate" }, needBytes: 0, globalBytes: 0, lastSync: null, peers: [] }, "A")).toMatchObject({ kind: "none", text: "Não recebe" });
   });
 });

@@ -15,12 +15,9 @@ function when(iso: string): string {
 import { motionTokens, springs } from "../lib/motion-tokens";
 import { staggerContainer, useSafeMotion } from "../hooks/useSafeMotion";
 import { useToast } from "./Toasts";
+import { IconAlert } from "./ui";
 
-const OPTIONS: { r: Resolution; label: string; primary?: boolean }[] = [
-  { r: "keepMine", label: "Manter a atual" },
-  { r: "keepOther", label: "Usar a cópia" },
-  { r: "keepBoth", label: "Manter as duas", primary: true },
-];
+const LABEL: Record<Resolution, string> = { keepMine: "Manter a atual", keepOther: "Usar a cópia", keepBoth: "Manter as duas" };
 
 function ConflictCard({
   folder,
@@ -81,6 +78,22 @@ function ConflictCard({
     }
   };
 
+  const choice = (r: Resolution) => (
+    <div className="version-choice">
+      <motion.button
+        className={r === "keepBoth" ? "btn btn-primary" : "btn"}
+        aria-describedby={`${idBase}-${r}`}
+        disabled={busy !== null || (r === "keepOther" && c.originalSize === null)}
+        whileTap={m.press}
+        transition={springs.snappy}
+        onClick={() => resolve(r)}
+      >
+        {busy === r ? "Resolvendo…" : LABEL[r]}
+      </motion.button>
+      <span id={`${idBase}-${r}`} className="sub">{effect(r)}</span>
+    </div>
+  );
+
   return (
     <motion.article
       className="card conflict"
@@ -88,40 +101,30 @@ function ConflictCard({
       exit={{ opacity: 0, x: m.reduce ? 0 : motionTokens.distance.lg, transition: { duration: motionTokens.duration.fast } }}
     >
       <div className="row">
-        <span className="conflict-icon" aria-hidden="true">⚠︎</span>
+        <span className="conflict-icon"><IconAlert /></span>
         <div className="grow">
           <strong className="ellipsis" title={c.originalPath}>{baseName(c.originalPath)}</strong>
-          <p className="muted small mono path" title={`${folder.label}/${c.originalPath}`}>{folder.label} / {c.originalPath}</p>
+          <p className="sub path" title={`${folder.label}/${c.originalPath}`}>{folder.label} / {c.originalPath}</p>
         </div>
       </div>
-      <div className="versions">
+      <div className="versions" role="group" aria-label={`Resolver ${name}`}>
         <div className="version">
-          <span className="field-label">Versão atual</span>
-          <span>{c.originalSize === null ? "apagada" : formatBytes(c.originalSize)}</span>
+          <strong>Versão atual</strong>
+          <span className="version-size">{c.originalSize === null ? "Apagada" : formatBytes(c.originalSize)}</span>
+          <span className="sub">A que está na pasta agora.</span>
+          {choice("keepMine")}
         </div>
         <div className="version">
-          <span className="field-label">Cópia em conflito</span>
-          <span>{formatBytes(c.conflictSize)} · de {author}</span>
-          <span className="muted small">alterada em <time dateTime={c.when}>{when(c.when)}</time></span>
+          <strong>Cópia em conflito</strong>
+          <span className="version-size">{formatBytes(c.conflictSize)}</span>
+          <span className="sub">De {author}, alterada em <time dateTime={c.when}>{when(c.when)}</time>.</span>
+          {choice("keepOther")}
         </div>
       </div>
-      <ul className="conflict-options" aria-label={`Resolver ${name}`}>
-        {OPTIONS.map((o) => (
-          <li key={o.r} className={o.primary ? "conflict-option recommended" : "conflict-option"}>
-            <motion.button
-              className={o.primary ? "btn btn-primary" : "btn"}
-              aria-describedby={`${idBase}-${o.r}`}
-              disabled={busy !== null || (o.r === "keepOther" && c.originalSize === null)}
-              whileTap={m.press}
-              transition={springs.snappy}
-              onClick={() => resolve(o.r)}
-            >
-              {busy === o.r ? "Resolvendo…" : o.label}
-            </motion.button>
-            <span id={`${idBase}-${o.r}`} className="small">{effect(o.r)}</span>
-          </li>
-        ))}
-      </ul>
+      <div className="version-both">
+        <p className="sub">Na dúvida, guarde as duas e compare com calma.</p>
+        {choice("keepBoth")}
+      </div>
     </motion.article>
   );
 }

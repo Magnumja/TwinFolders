@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { motionTokens, springs } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
+import { IconClose } from "./ui";
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -78,7 +79,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       >
         <div className="modal-head">
           <h2 id="modal-title">{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Fechar">✕</button>
+          <button className="icon-btn" onClick={onClose} aria-label="Fechar"><IconClose /></button>
         </div>
         {children}
       </motion.div>

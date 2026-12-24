@@ -38,3 +38,11 @@ describe("Sidebar privacy note", () => {
     expect(ui.getByText("Só entre seus computadores.")).toBeTruthy();
   });
 });
+
+describe("Sidebar status without an overview", () => {
+  it("never says 'not paired' when the pairing is unknown", () => {
+    const ui = render(<Sidebar overview={null} profile={null} view="overview" conflicts={0} onSelect={() => {}} onPreferences={() => {}} status="notRunning" />);
+    expect(ui.getByText("Fora do ar")).toBeTruthy();
+    expect(ui.queryByText("Ainda não pareado")).toBeNull();
+  });
+});

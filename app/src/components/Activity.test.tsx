@@ -65,7 +65,9 @@ describe("ActivityView", () => {
     expect(card.textContent).toContain("Mexeu em 2 arquivos de 1 pasta (3 mudanças, 1 apagado).");
     expect(card.textContent).toContain("Online agora");
     expect(card.textContent).toContain("alterou 2 vezes");
-    expect(card.textContent).toContain("Quando trabalhou");
+    // when, on hours shared by everyone
+    const lanes = ui.getByRole("region", { name: "Quando trabalharam" });
+    expect(lanes.textContent).toContain("note-ana");
     expect(ui.getByText(/Sem mudanças nesse período: mac-ana/)).toBeTruthy();
     expect(ui.getByText(/O que nunca aparece: a tela, sites/)).toBeTruthy();
     fireEvent.click(ui.getByRole("button", { name: "Ver cada mudança de note-ana" }));

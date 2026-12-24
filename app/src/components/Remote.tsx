@@ -44,7 +44,7 @@ function Machine({ m, onSaved }: { m: RemoteMachine; onSaved: () => void }) {
 
   return (
     <div className="remote-row">
-      <span className="machine-icon small-icon"><IconMonitor size={20} /></span>
+      <span className="machine-icon"><IconMonitor size={20} /></span>
       <div className="grow">
         <strong>{m.name || m.deviceId.split("-")[0]}</strong>
         <span className={`machine-state state-${status.tone} block`}>
@@ -84,12 +84,15 @@ export function RemotePanel() {
   }, [load]);
 
   return (
-    <section className="panel remote">
-      <div className="panel-head">
-        <div>
-          <h2>Acesso remoto (SSH)</h2>
-          <p className="sub">Configure o usuário de cada computador. O terminal abre pelo botão Acessar no cartão dele, de qualquer lugar, pela conexão privada do Tailscale.</p>
-        </div>
+    <details className="panel remote fold">
+      <summary>
+        <span className="grow">
+          <strong className="block">Preparar o acesso remoto</strong>
+          <span className="sub block">O usuário de cada computador, usado pelo botão Acessar para abrir a tela ou o terminal.</span>
+        </span>
+      </summary>
+      <div className="fold-tools">
+        <p className="sub">O usuário é o nome da conta em cada computador. A conexão vai pelo Tailscale.</p>
         <button className="link-btn" onClick={load}>Verificar de novo</button>
       </div>
       {error && <p className="error remote-msg">{error}</p>}
@@ -118,9 +121,9 @@ export function RemotePanel() {
           <li>
             Rode de novo em cada um, passando a linha do outro: no Mac com a chave do PC entre aspas; no Windows com <code>-OtherKey "…"</code>. Isso autoriza a chave, desliga o login por senha e, no Windows, libera a porta só para o Tailscale.
           </li>
-          <li>Confira aqui o usuário (o nome da sua conta no outro computador) e use <b>Acessar → Abrir terminal</b> no cartão dele.</li>
+          <li>Confira aqui o usuário (o nome da sua conta no outro computador) e use <b>Acessar</b> na linha dele, depois <b>Abrir terminal</b>.</li>
         </ol>
       </details>
-    </section>
+    </details>
   );
 }

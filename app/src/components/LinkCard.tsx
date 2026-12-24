@@ -2,10 +2,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import type { DeviceView, Overview, Profile } from "../types";
-import { formatRate, relativeTime, shortId } from "../lib/format";
-import { beamSeconds, connectionKind, linkSummary, osLabel, totals } from "../lib/space";
-import { useRole } from "./Team";
-import { Dot, IconLaptop, IconLock, IconMonitor } from "./ui";
+import { formatBytes, formatRate, shortId } from "../lib/format";
+import { activeTransfer, beamSeconds, formatEta, osLabel } from "../lib/space";
+import { deviceState, useRole } from "./Team";
+import { IconLaptop, IconLock, IconMonitor, Progress } from "./ui";
 
 export type LinkState = "flow" | "on" | "off" | "none";
 
@@ -17,11 +17,11 @@ export function linkState(devices: DeviceView[]): LinkState {
   return live.some((d) => d.inRate >= 1 || d.outRate >= 1) ? "flow" : "on";
 }
 
-/* ---------- the connection beam (signature element) ---------- */
+/* ---------- the cable (signature element) ---------- */
 
-/** One direction of the link. Packets travel at a speed tied to the real rate. */
-function Lane({ dir, rate, live, label }: { dir: "up" | "down"; rate: number; live: boolean; label: string }) {
-  const track = useRef<HTMLDivElement>(null);
+/** One direction of a cable. Packets travel at a speed tied to the real rate. */
+function Lane({ dir, rate }: { dir: "up" | "down"; rate: number }) {
+  const track = useRef<HTMLSpanElement>(null);
   const reduce = useReducedMotion();
   const [len, setLen] = useState(0);
   useLayoutEffect(() => {
@@ -32,86 +32,79 @@ function Lane({ dir, rate, live, label }: { dir: "up" | "down"; rate: number; li
     setLen(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  const moving = live && rate >= 1 && !reduce && len > 0;
+  const moving = rate >= 1 && !reduce && len > 0;
   const secs = beamSeconds(rate);
   return (
-    <div className={`lane lane-${dir}${live ? "" : " lane-idle"}`}>
-      <span className="lane-label">{label}</span>
-      <div className="track" ref={track} style={{ ["--len" as string]: `${len}px`, ["--dur" as string]: `${secs}s` }}>
-        {moving &&
-          [0, 1, 2].map((i) => <span key={i} className="packet" style={{ animationDelay: `${(-secs * i) / 3}s` }} />)}
-      </div>
-    </div>
+    <span className={`lane lane-${dir}`} ref={track} style={{ ["--len" as string]: `${len}px`, ["--dur" as string]: `${secs}s` }}>
+      {moving && [0, 1, 2].map((i) => <span key={i} className="packet" style={{ animationDelay: `${(-secs * i) / 3}s` }} />)}
+    </span>
   );
 }
 
-function Beam({ overview }: { overview: Overview }) {
-  const t = totals(overview);
-  const state = linkState(overview.devices);
-  const live = state === "flow" || state === "on";
+/** One computer at the end of its cable: blue leaves this computer, green comes back. */
+function Link({ d }: { d: DeviceView }) {
+  const s = deviceState(d);
+  const state = linkState([d]);
   return (
-    <div className={`beam beam-${state}`} role="group" aria-label="Tráfego entre os computadores">
-      <Lane dir="up" rate={t.up} live={live} label={t.up >= 1 ? `Enviando ${formatRate(t.up)}` : live ? "Nada saindo" : ""} />
-      <Lane dir="down" rate={t.down} live={live} label={t.down >= 1 ? `Recebendo ${formatRate(t.down)}` : live ? "Nada chegando" : ""} />
-    </div>
-  );
-}
-
-function Machine({ name, lines, online, kind, side }: { name: string; lines: string[]; online: { tone: "ok" | "wait" | "muted"; text: string }; kind: "laptop" | "monitor"; side: "here" | "there" | "ghost" }) {
-  return (
-    <div className={`machine machine-${side}`}>
-      <span className="machine-icon">{kind === "laptop" ? <IconLaptop size={24} /> : <IconMonitor size={24} />}</span>
-      <span className="machine-text">
-        <strong className="ellipsis">{name}</strong>
-        {lines.map((l) => (
-          <span key={l} className="ellipsis">{l}</span>
-        ))}
-        <span className={`machine-state state-${online.tone}`}>
-          <Dot tone={online.tone} /> {online.text}
+    <li className={`map-link map-link-${state}`}>
+      <span className="cable" aria-hidden="true">
+        <Lane dir="up" rate={d.outRate} />
+        <Lane dir="down" rate={d.inRate} />
+      </span>
+      <span className="map-node map-there">
+        <span className="map-icon">{/mac|book|note/i.test(d.name) ? <IconLaptop size={20} /> : <IconMonitor size={20} />}</span>
+        <span className="map-text">
+          <strong className="ellipsis" title={d.name || d.id}>{d.name || shortId(d.id)}</strong>
+          {state !== "flow" && <span className="ellipsis">{s.text}</span>}
+          {state === "flow" && d.outRate >= 1 && <span className="ellipsis">Enviando {formatRate(d.outRate)}</span>}
+          {state === "flow" && d.inRate >= 1 && <span className="ellipsis">Recebendo {formatRate(d.inRate)}</span>}
         </span>
       </span>
-    </div>
+    </li>
   );
 }
 
-function peerOnline(d: DeviceView): { tone: "ok" | "wait" | "muted"; text: string } {
-  if (d.paused) return { tone: "muted", text: "Pausado" };
-  if (d.connected) return { tone: "ok", text: `Online por ${connectionKind(d.address) || "conexão direta"}` };
-  if (!d.lastSeen) return { tone: "muted", text: "Aguardando aprovação" };
-  return { tone: "wait", text: `Visto ${relativeTime(d.lastSeen)}` };
-}
-
-export function LinkCard({ overview, profile, conflicts = 0 }: { overview: Overview; profile: Profile | null; conflicts?: number }) {
+/**
+ * This computer and every other one it is linked to, one cable each. It
+ * shows the connection only; whether files are current is the folder table's job.
+ */
+export function LinkMap({ overview, profile, onManage }: { overview: Overview; profile: Profile | null; onManage: () => void }) {
   const role = useRole();
-  const state = linkState(overview.devices);
-  // Connection and folder state, told apart: "connected" never implies "up to date".
-  const summary = linkSummary(overview, role, conflicts);
   const os = osLabel(profile?.os ?? "");
+  const t = activeTransfer(overview);
+  const from = overview.devices.find((d) => d.connected && d.inRate >= 1);
+  const eta = t ? formatEta(t.etaSeconds).replace("~", "cerca de ").replace(" restantes", "") : "";
   return (
-    <section className={`panel link-card link-${state}`}>
-      <div className="link-grid">
-        <Machine
-          name={overview.myName || "Este computador"}
-          lines={[os ? `Este computador, ${os}` : "Este computador"]}
-          online={{ tone: "ok", text: "Online" }}
-          kind={profile?.os === "macos" ? "laptop" : "monitor"}
-          side="here"
-        />
-        <Beam overview={overview} />
-        {overview.devices.length === 0 ? (
-          <Machine name="Outro computador" lines={["Adicione este lá com o seu ID"]} online={{ tone: "muted", text: "Aguardando" }} kind="monitor" side="ghost" />
-        ) : (
-          <div className="machines">
-            {overview.devices.map((d) => (
-              <Machine key={d.id} name={d.name || shortId(d.id)} lines={[]} online={peerOnline(d)} kind="monitor" side="there" />
-            ))}
-          </div>
-        )}
+    <section className="map" aria-label="Ligação entre os computadores">
+      <div className="map-grid">
+        <div className="map-node map-here">
+          <span className="map-icon">{profile?.os === "macos" ? <IconLaptop size={26} /> : <IconMonitor size={26} />}</span>
+          <span className="map-text">
+            <strong className="ellipsis" title={overview.myName}>{overview.myName || "Este computador"}</strong>
+            <span>{role === "hub" ? "Central, este computador" : os ? `Este computador, ${os}` : "Este computador"}</span>
+          </span>
+        </div>
+        <ul className="map-links">
+          {overview.devices.map((d) => (
+            <Link key={d.id} d={d} />
+          ))}
+        </ul>
       </div>
-      <div className="panel-foot">
-        <span className="foot-note">
-          <IconLock /> {summary} A conexão é criptografada e não passa por nenhuma nuvem.
-        </span>
+      <div className="map-foot">
+        {t ? (
+          <div className="map-transfer">
+            <span className="ellipsis">
+              Recebendo <strong>{t.folder.label}</strong>{from ? ` de ${from.name || "outro computador"}` : ""}
+            </span>
+            <Progress percent={t.percent} tone="busy" />
+            <span className="map-left">
+              faltam {formatBytes(t.folder.needBytes)}{eta && `, ${eta}`}
+            </span>
+          </div>
+        ) : (
+          <span className="map-safe"><IconLock /> Conexão direta e criptografada, sem nuvem no meio.</span>
+        )}
+        <button className="map-manage" onClick={onManage}>Ver computadores</button>
       </div>
     </section>
   );
