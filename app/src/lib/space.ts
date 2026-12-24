@@ -1,3 +1,4 @@
+import { receivedPercent } from "./health";
 import type { FolderView, Overview, Role } from "../types";
 import { behindComputers, namesList, namesWhy, others, type Behind } from "./team";
 import { parseInviteTag } from "./invite";
@@ -147,15 +148,15 @@ export interface Transfer {
   etaSeconds: number | null;
 }
 
-/** The syncing folder with the most left to fetch (real data, no file names). */
+/** The folder with the most left to receive here; null when this computer is only sending. */
 export function activeTransfer(o: Overview): Transfer | null {
-  const syncing = o.folders.filter((f) => f.health.kind === "syncing");
+  const syncing = o.folders.filter((f) => f.health.kind === "syncing" && f.needBytes > 0);
   if (syncing.length === 0) return null;
   const f = [...syncing].sort((a, b) => b.needBytes - a.needBytes)[0];
   const rate = o.devices.filter((d) => d.connected).reduce((n, d) => n + d.inRate, 0);
   return {
     folder: f,
-    percent: f.health.kind === "syncing" ? f.health.percent : 0,
+    percent: receivedPercent(f),
     rate,
     etaSeconds: rate >= 1 ? Math.ceil(f.needBytes / rate) : null,
   };
@@ -210,4 +211,16 @@ export function folderSummary(count: number, bytes: string): string {
 export function beamSeconds(rate: number): number {
   const r = Math.max(rate, 1);
   return Math.round(Math.min(3.2, Math.max(0.8, 3.6 - Math.log10(r) * 0.4)) * 100) / 100;
+}
+
+/** macOS reports the computer as "Nome.local"; the suffix means nothing to people. */
+const plainName = (name: string) => name.replace(/\.local$/i, "");
+
+export function withPlainNames(o: Overview): Overview {
+  return {
+    ...o,
+    myName: plainName(o.myName),
+    devices: o.devices.map((d) => ({ ...d, name: plainName(d.name) })),
+    folders: o.folders.map((f) => ({ ...f, peers: f.peers.map((p) => ({ ...p, name: plainName(p.name) })) })),
+  };
 }

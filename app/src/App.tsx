@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence } from "motion/react";
+import { withPlainNames } from "./lib/space";
 import type { FolderConflicts, FolderView, Profile, Role, Snapshot, View, Workspace } from "./types";
 import { totalConflicts } from "./lib/conflicts";
 import { AddFolder } from "./components/AddFolder";
@@ -87,6 +88,7 @@ function AppShell() {
     let next: Snapshot;
     try {
       next = await invoke<Snapshot>("get_overview");
+      if (next.status === "ok") next = { status: "ok", overview: withPlainNames(next.overview) };
     } catch (e) {
       next = { status: "notRunning", message: String(e) };
     }

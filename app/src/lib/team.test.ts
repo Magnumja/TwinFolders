@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceView, FolderView, Overview } from "../types";
-import { arrivals, arrivalText, behindComputers, folderReach, foldersByDevice, namesList, others, peerCell, peerStatus, reachAnswer, reachText, sharedWith, teamLine, validSelection } from "./team";
+import { arrivals, arrivalText, behindComputers, folderReach, foldersByDevice, namesList, others, hereCell, peerCell, peerStatus, reachAnswer, reachText, sharedWith, teamLine, validSelection } from "./team";
 
 const dev = (id: string, name: string, connected = true): DeviceView => ({ id, name, connected, paused: false, address: "", lastSeen: null, inRate: 0, outRate: 0 });
 const folder = (id: string, peers: string[]): FolderView =>
@@ -145,5 +145,23 @@ describe("peerCell", () => {
   it("claims nothing for a paused folder or a computer that does not get it", () => {
     expect(cell({}, { kind: "paused" })).toMatchObject({ kind: "paused" });
     expect(peerCell({ id: "f", label: "F", path: "", health: { kind: "upToDate" }, needBytes: 0, globalBytes: 0, lastSync: null, peers: [] }, "A")).toMatchObject({ kind: "none", text: "Não recebe" });
+  });
+});
+
+describe("hereCell", () => {
+  const f = (over: Partial<FolderView>): FolderView => ({ id: "f", label: "F", path: "", health: { kind: "upToDate" }, needBytes: 0, globalBytes: 1000, lastSync: null, peers: [{ deviceId: "A", name: "a", connected: true, completion: 40, accepted: true }], ...over });
+
+  it("is 'em dia' here while the other computer is offline", () => {
+    expect(hereCell(f({ health: { kind: "waitingForPeer" } }))).toMatchObject({ kind: "ok", text: "Em dia" });
+  });
+  it("does not say it is receiving when it is only sending", () => {
+    expect(hereCell(f({ health: { kind: "syncing", percent: 40 } }))).toMatchObject({ kind: "ok", text: "Em dia", sending: true });
+  });
+  it("uses this computer's own progress, never 100% while something is missing", () => {
+    expect(hereCell(f({ health: { kind: "syncing", percent: 40 }, needBytes: 250 }))).toMatchObject({ kind: "busy", text: "Recebendo 75%" });
+    expect(hereCell(f({ health: { kind: "syncing", percent: 40 }, needBytes: 1 }))).toMatchObject({ text: "Recebendo 99%" });
+  });
+  it("claims nothing complete when no peer explains the activity", () => {
+    expect(hereCell(f({ health: { kind: "syncing", percent: 99 }, peers: [] }))).toMatchObject({ kind: "busy" });
   });
 });

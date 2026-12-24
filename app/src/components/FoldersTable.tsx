@@ -5,11 +5,11 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, motion } from "motion/react";
 import type { DeviceView, FolderConflicts, FolderView } from "../types";
 import { formatBytes, relativeTime } from "../lib/format";
-import { describeHealth, type Tone } from "../lib/health";
+import { describeHealth } from "../lib/health";
 import { filterFolders, folderSummary, type FolderTab } from "../lib/space";
 import { motionTokens } from "../lib/motion-tokens";
 import { FILE_MANAGER, hereFor } from "../lib/platform";
-import { deviceName, folderReach, peerCell, reachText, sharedWith } from "../lib/team";
+import { hereCell, deviceName, folderReach, peerCell, reachText, sharedWith } from "../lib/team";
 import { useMedia } from "../hooks/useMedia";
 import type { Actions } from "./actions";
 import { useToast } from "./Toasts";
@@ -79,20 +79,15 @@ function RowMenu({ f, actions, onReach }: { f: FolderView; actions: Actions; onR
 /** Up to this many other computers get a column of their own; beyond it, one line sums them up. */
 const MAX_COLUMNS = 4;
 
-const HERE_KIND: Record<Tone, MarkKind> = { ok: "ok", busy: "busy", wait: "wait", error: "error", muted: "paused" };
-
 /** The folder on this computer. */
 function HereCell({ f, onResume }: { f: FolderView; onResume: () => void }) {
-  const h = describeHealth(f.health);
-  const kind = f.health.kind;
-  const text =
-    f.health.kind === "syncing" ? `Recebendo ${Math.floor(f.health.percent)}%` : kind === "upToDate" ? "Em dia" : kind === "waitingForPeer" ? "Esperando" : kind === "scanning" ? "Verificando" : kind === "paused" ? "Pausada" : "Parou com erro";
+  const c = hereCell(f);
   return (
-    <span className={`cell-state is-${HERE_KIND[h.tone]}`} title={h.label}>
-      <Mark kind={HERE_KIND[h.tone]} percent={f.health.kind === "syncing" ? f.health.percent : 30} />
+    <span className={`cell-state is-${c.kind}`} title={describeHealth(f.health).label}>
+      <Mark kind={c.kind} percent={c.percent} />
       <span className="grow">
-        <span className="block">{text}</span>
-        {kind === "paused" ? (
+        <span className="block">{c.text}</span>
+        {c.kind === "paused" ? (
           <button id={`retomar-${f.id}`} className="inline-link" onClick={onResume} aria-label={`Retomar a pasta ${f.label}`}>Retomar</button>
         ) : f.needBytes > 0 ? (
           <span className="sub block">faltam {formatBytes(f.needBytes)}</span>

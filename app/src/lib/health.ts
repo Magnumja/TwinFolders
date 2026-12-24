@@ -1,4 +1,4 @@
-import type { FolderHealth, Overview } from "../types";
+import type { FolderHealth, FolderView, Overview } from "../types";
 
 export type Tone = "ok" | "busy" | "wait" | "error" | "muted";
 
@@ -44,4 +44,10 @@ export function overallStatus(o: Overview, conflicts = 0): HealthText {
   if (kinds.includes("waitingForPeer")) return { label: "Aguardando outro computador", tone: "wait" };
   if (kinds.every((k) => k === "paused")) return { label: "Tudo pausado", tone: "muted" };
   return { label: "Tudo sincronizado", tone: "ok" };
+}
+
+/** How much of the folder is already on this computer; never 100% while something is missing. */
+export function receivedPercent(f: FolderView): number {
+  if (f.needBytes <= 0) return 100;
+  return f.globalBytes > 0 ? Math.max(0, Math.min(99, Math.floor((1 - f.needBytes / f.globalBytes) * 100))) : 0;
 }

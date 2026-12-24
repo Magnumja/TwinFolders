@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeTransfer, beamSeconds, connectionKind, folderState, folderSummary, filterFolders, hero, osLabel } from "./space";
+import { activeTransfer, beamSeconds, connectionKind, folderState, folderSummary, filterFolders, hero, osLabel, withPlainNames } from "./space";
 import type { DeviceView, FolderView, Overview } from "../types";
 
 const dev = (p: Partial<DeviceView>): DeviceView => ({
@@ -122,6 +122,9 @@ describe("activeTransfer", () => {
     expect(activeTransfer(o)).toMatchObject({ folder: { id: "b" }, percent: 40, rate: 2048, etaSeconds: 1 });
     expect(activeTransfer(ov({ folders: [folder({})] }))).toBeNull();
   });
+  it("is not 'receiving' when this computer is only sending", () => {
+    expect(activeTransfer(ov({ folders: [folder({ health: { kind: "syncing", percent: 40 } })] }))).toBeNull();
+  });
 });
 
 describe("filterFolders", () => {
@@ -172,5 +175,13 @@ describe("folderSummary and beamSeconds", () => {
     expect(beamSeconds(0)).toBe(3.2);
     expect(beamSeconds(1e6)).toBeLessThan(beamSeconds(1e3));
     expect(beamSeconds(1e12)).toBe(0.8);
+  });
+});
+
+describe("withPlainNames", () => {
+  it("drops the technical .local suffix and nothing else", () => {
+    const o = withPlainNames(ov({ myName: "MacBook-da-Ana.local", devices: [dev({ name: "PC.localidade" })] }));
+    expect(o.myName).toBe("MacBook-da-Ana");
+    expect(o.devices[0].name).toBe("PC.localidade");
   });
 });

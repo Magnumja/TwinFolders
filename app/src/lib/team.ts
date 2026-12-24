@@ -1,3 +1,4 @@
+import { receivedPercent } from "./health";
 import type { DeviceView, FolderView, Overview, PeerProgress, Role } from "../types";
 import { shortId } from "./format";
 
@@ -213,4 +214,31 @@ export function arrivals(prev: FolderView[], next: FolderView[]): Arrival[] {
 /** "“Contratos” chegou em PC-de-Casa: pode continuar lá." */
 export function arrivalText(a: Arrival): string {
   return `“${a.label}” chegou em ${namesList(a.names)}: pode continuar ${a.names.length === 1 ? "lá" : "neles"}.`;
+}
+
+/**
+ * This computer's own side of a folder. `health` describes the whole folder:
+ * "waitingForPeer" means this side is complete, and "syncing" also covers a
+ * peer that is still receiving, so neither can be shown as this computer's state.
+ */
+export function hereCell(f: FolderView): { kind: "ok" | "busy" | "paused" | "error"; text: string; percent?: number; sending?: boolean } {
+  switch (f.health.kind) {
+    case "paused":
+      return { kind: "paused", text: "Pausada" };
+    case "error":
+      return { kind: "error", text: "Parou com erro" };
+    case "scanning":
+      return { kind: "busy", text: "Verificando", percent: 30 };
+    case "syncing": {
+      if (f.needBytes > 0) {
+        const percent = receivedPercent(f);
+        return { kind: "busy", text: `Recebendo ${percent}%`, percent };
+      }
+      // Nothing to receive: either a peer is behind, or small local changes (such as deletions) are being applied.
+      const sending = f.peers.some((p) => p.connected && p.completion !== null && p.completion < 100);
+      return sending ? { kind: "ok", text: "Em dia", sending } : { kind: "busy", text: "Atualizando", percent: 30 };
+    }
+    default:
+      return { kind: "ok", text: "Em dia" };
+  }
 }

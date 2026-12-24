@@ -182,6 +182,7 @@ main { height: 100%; overflow-y: auto; scrollbar-gutter: stable; }
 .map-text { min-width: 0; font-size: var(--fs-meta); color: var(--map-muted); line-height: 1.35; }
 .map-text strong { color: var(--map-text); font-size: 15px; }
 .map-here .map-text strong { font-size: 17px; }
+.two-lines { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .map-links { min-width: 0; }
 .map-link { position: relative; display: grid; grid-template-columns: minmax(90px, 1fr) minmax(170px, 250px); align-items: center; gap: 16px; padding: 9px 0; }
 /* the trunk joins the cables of several computers into this one */

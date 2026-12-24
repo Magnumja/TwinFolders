@@ -54,7 +54,7 @@ function Link({ d }: { d: DeviceView }) {
       <span className="map-node map-there">
         <span className="map-icon">{/mac|book|note/i.test(d.name) ? <IconLaptop size={20} /> : <IconMonitor size={20} />}</span>
         <span className="map-text">
-          <strong className="ellipsis" title={d.name || d.id}>{d.name || shortId(d.id)}</strong>
+          <strong className="two-lines" title={d.name || d.id}>{d.name || shortId(d.id)}</strong>
           {state !== "flow" && <span className="ellipsis">{s.text}</span>}
           {state === "flow" && d.outRate >= 1 && <span className="ellipsis">Enviando {formatRate(d.outRate)}</span>}
           {state === "flow" && d.inRate >= 1 && <span className="ellipsis">Recebendo {formatRate(d.inRate)}</span>}
@@ -80,7 +80,7 @@ export function LinkMap({ overview, profile, onManage }: { overview: Overview; p
         <div className="map-node map-here">
           <span className="map-icon">{profile?.os === "macos" ? <IconLaptop size={26} /> : <IconMonitor size={26} />}</span>
           <span className="map-text">
-            <strong className="ellipsis" title={overview.myName}>{overview.myName || "Este computador"}</strong>
+            <strong className="two-lines" title={overview.myName}>{overview.myName || "Este computador"}</strong>
             <span>{role === "hub" ? "Central, este computador" : os ? `Este computador, ${os}` : "Este computador"}</span>
           </span>
         </div>

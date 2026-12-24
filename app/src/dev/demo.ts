@@ -65,7 +65,7 @@ export function installDemo(search: string) {
     label: labels[i],
     path: `/Users/ana/Escritorio/${labels[i]}`,
     health: health(k),
-    needBytes: k === "syncing" ? 48_000_000 : 0,
+    needBytes: k === "syncing" ? 9.1e8 : 0,
     globalBytes: [2.4e9, 8.6e8, 1.2e8][i],
     peers: devices.slice(0, role === "hub" ? 3 : 1).map((d, j) => ({ deviceId: d.id, name: d.name, connected: d.connected, completion: unknownPeer(i, j) || notAccepted(i, j) ? null : k === "syncing" ? 62 : d.connected ? 100 : 80, accepted: !notAccepted(i, j) })),
     lastSync: ago(3 + i * 20),

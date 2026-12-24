@@ -169,7 +169,7 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
                 <span className="device-id">
                   <span className={d.connected && !d.paused ? "machine-icon is-on" : "machine-icon"}>{/mac|book|note/i.test(d.name) ? <IconLaptop size={20} /> : <IconMonitor size={20} />}</span>
                   <span className="grow">
-                    <strong className="ellipsis block" title={d.id}>{name}</strong>
+                    <strong className="two-lines" title={name}>{name}</strong>
                     <span className="sub block">ID {shortId(d.id)}</span>
                   </span>
                 </span>

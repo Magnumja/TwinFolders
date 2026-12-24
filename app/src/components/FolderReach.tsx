@@ -1,27 +1,22 @@
 "use client";
 import type { DeviceView, FolderView } from "../types";
 import { relativeTime } from "../lib/format";
-import { peerCell, peerStatus, reachAnswer } from "../lib/team";
+import { hereCell, peerCell, peerStatus, reachAnswer } from "../lib/team";
 import { Modal } from "./Modal";
-import { Mark, type MarkKind } from "./ui";
+import { Mark } from "./ui";
 
-const TONE_MARK: Record<"ok" | "busy" | "wait" | "muted", MarkKind> = { ok: "ok", busy: "busy", wait: "wait", muted: "paused" };
-
-/** This computer's side of the folder, in the same words as the rows below. */
-function localLine(f: FolderView): { tone: "ok" | "busy" | "wait" | "muted"; title: string; detail: string } {
-  switch (f.health.kind) {
-    case "syncing":
-      return { tone: "busy", title: `Atualizando: ${Math.floor(f.health.percent)}%`, detail: "Recebendo mudanças feitas em outro computador." };
-    case "scanning":
-      return { tone: "busy", title: "Verificando arquivos", detail: "Conferindo o que mudou nesta pasta." };
-    case "paused":
-      return { tone: "muted", title: "Pausada", detail: "Nada é enviado nem recebido até você retomar." };
-    case "error":
-      return { tone: "wait", title: "Parou com erro", detail: f.health.message };
-    default:
-      return { tone: "ok", title: "Em dia", detail: f.lastSync ? `Última mudança ${relativeTime(f.lastSync)}.` : "Igual à versão mais recente." };
-  }
+/** This computer's side of the folder: same state as the table, plus what it means. */
+function localDetail(f: FolderView): string {
+  const c = hereCell(f);
+  if (f.health.kind === "error") return f.health.message;
+  if (c.kind === "paused") return "Nada é enviado nem recebido até você retomar.";
+  if (f.health.kind === "scanning") return "Conferindo o que mudou nesta pasta.";
+  if (c.kind === "busy") return "Recebendo mudanças feitas em outro computador.";
+  if (c.sending) return "Enviando as mudanças para os outros.";
+  return f.lastSync ? `Última mudança ${relativeTime(f.lastSync)}.` : "Igual à versão mais recente.";
 }
+
+const TONE: Record<ReturnType<typeof hereCell>["kind"], string> = { ok: "ok", busy: "busy", paused: "muted", error: "wait" };
 
 /**
  * "Já chegou?" for one folder: one line per computer, with the same evidence
@@ -30,7 +25,7 @@ function localLine(f: FolderView): { tone: "ok" | "busy" | "wait" | "muted"; tit
  */
 export function FolderReach({ folder, devices, here, onClose }: { folder: FolderView; devices: DeviceView[]; here: string; onClose: () => void }) {
   const rows = folder.peers.map((p) => peerStatus(p, devices.find((d) => d.id === p.deviceId), (iso) => relativeTime(iso)));
-  const local = localLine(folder);
+  const local = hereCell(folder);
   const paused = folder.health.kind === "paused";
   return (
     <Modal title={`“${folder.label}” em cada computador`} onClose={onClose}>
@@ -38,12 +33,12 @@ export function FolderReach({ folder, devices, here, onClose }: { folder: Folder
         {/* paused here: nothing moves, so no "pode continuar" */}
         <p className="reach-answer" role="status">{paused ? "A pasta está pausada neste computador: retome para trocar as mudanças." : reachAnswer(rows)}</p>
         <ul className="reach-list" aria-label="Situação em cada computador">
-          <li className={`reach-row is-${TONE_MARK[local.tone]}`}>
-            <Mark kind={TONE_MARK[local.tone]} />
+          <li className={`reach-row is-${local.kind}`}>
+            <Mark kind={local.kind} percent={local.percent} />
             <span className="grow">
               <strong className="ellipsis block">Este computador <span className="sub">({here.replace(/^neste /, "")})</span></strong>
-              <span className={`state-${local.tone}`}>{local.title}</span>
-              <span className="sub small block">{local.detail}</span>
+              <span className={`state-${TONE[local.kind]}`}>{local.text}</span>
+              <span className="sub small block">{localDetail(folder)}</span>
             </span>
           </li>
           {rows.map((r, i) => (
