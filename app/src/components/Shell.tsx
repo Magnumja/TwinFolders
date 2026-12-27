@@ -1,17 +1,19 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+import { invoke } from "../lib/invoke";
 import type { Overview, Profile, Snapshot, View } from "../types";
 import { ROLE_LABEL } from "../lib/team";
-import { springs } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
 import { linkState } from "./LinkCard";
 import { Modal } from "./Modal";
-import { IconFolder, IconGear, IconGrid, IconHelp, IconInbox, IconMonitor, IconPulse, IconRefresh, IconShield } from "./ui";
+import { useToast } from "./Toasts";
+import { IconFolder, IconGear, IconGrid, IconHelp, IconInbox, IconLock, IconMonitor, IconPulse, IconRefresh, IconShield } from "./ui";
 import type { Role } from "../types";
 import { RolePicker, useRole } from "./Team";
 import { useWorkspace } from "./Invite";
+import { useLock } from "./Lock";
+import { OwnerPassword } from "./OwnerPassword";
 import { SecurityChecklist } from "./Activity";
 
 export const VIEW_KEYS: View[] = ["overview", "folders", "computers", "activity", "pending", "help"];
@@ -50,7 +52,6 @@ function NavItem({
         title={`${VIEW_TITLE[view]} (${VIEW_KEYS.indexOf(view) + 1})`}
         onClick={() => onSelect(view)}
       >
-        {active && <motion.span layoutId="nav-active" className="nav-active" transition={springs.snappy} />}
         <span className="nav-icon">{icon}</span>
         <span className="nav-label">{VIEW_TITLE[view]}</span>
         {count !== undefined && count > 0 && (
@@ -119,7 +120,7 @@ export function Sidebar({
           <div className="privacy privacy-member" role="note" tabIndex={0}>
             <IconShield size={18} />
             <strong>Computador do escritório</strong>
-            <span>A central{ws.hubName ? ` (${ws.hubName})` : ""} vê a atividade das pastas sincronizadas — quem muda o quê, e quando. O resto deste computador nunca é visto.</span>
+            <span>A central{ws.hubName ? ` (${ws.hubName})` : ""} vê a atividade das pastas sincronizadas: quem muda o quê, e quando. O resto deste computador nunca é visto.</span>
           </div>
         ) : (
           <div className="privacy">
@@ -128,6 +129,7 @@ export function Sidebar({
             <span>Seus arquivos viajam direto. Sem nuvem de terceiros.</span>
           </div>
         )}
+        <LockStatus />
         <ul className="nav">
           <NavItem view="help" current={view} icon={<IconHelp />} onSelect={onSelect} />
           <li>
@@ -146,6 +148,30 @@ export function Sidebar({
         </div>
       </div>
     </aside>
+  );
+}
+
+/** Team computer with the owner's password: whether changes are open now. */
+function LockStatus() {
+  const role = useRole();
+  const { view, locked, ask, relock } = useLock();
+  const toast = useToast();
+  if (role !== "member" || !view?.hasPassword) return null;
+  if (locked) {
+    return (
+      <button className="nav-item" onClick={ask} title="Digite a senha para liberar mudanças neste computador">
+        <span className="nav-icon"><IconLock size={18} /></span>
+        <span className="nav-label">Protegido pela central</span>
+      </button>
+    );
+  }
+  if (!view.unlockedUntil) return null;
+  const text = `Desbloqueado até ${new Date(view.unlockedUntil * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+  return (
+    <div className="lock-open">
+      <span className="grow">{text}</span>
+      <button className="link-btn" title={text} onClick={() => relock().catch((e) => toast("error", `Não foi possível bloquear: ${e}`))}>Bloquear</button>
+    </div>
   );
 }
 
@@ -174,32 +200,37 @@ function RefreshButton({ onRefresh }: { onRefresh: () => Promise<void> }) {
   );
 }
 
-export function Preferences({ role, onRole, onClose }: { role: Role; onRole: (r: Role) => void; onClose: () => void }) {
+export function Preferences({ role, onRole, onPasteInvite, onClose }: { role: Role; onRole: (r: Role) => void; onPasteInvite: () => void; onClose: () => void }) {
   const { ws } = useWorkspace();
+  const toast = useToast();
+  const { guard } = useLock();
   const [autostart, setAutostart] = useState<boolean | null>(null);
   useEffect(() => {
-    isEnabled().then(setAutostart).catch(() => setAutostart(null));
-  }, []);
-  const toggle = async () => {
+    invoke<boolean>("get_autostart").then(setAutostart).catch(() => setAutostart(null));
+    // Becoming a central or a team computer turns it on.
+  }, [role]);
+  const change = async (on: boolean) => {
     try {
-      if (autostart) await disable();
-      else await enable();
-    } catch {
+      await invoke("set_autostart", { on });
+    } catch (e) {
       // Re-read below so the checkbox stays truthful even if the OS refused.
+      toast("error", `O sistema não aceitou a mudança: ${e}`);
     }
-    setAutostart(await isEnabled().catch(() => autostart));
+    setAutostart(await invoke<boolean>("get_autostart").catch(() => autostart));
   };
+  const toggle = () => (autostart ? guard(() => change(false)) : change(true));
   return (
     <Modal title="Preferências" onClose={onClose}>
       <div className="form">
         <label className="pref-row">
           <span className="grow">
             <strong>Abrir ao entrar no computador</strong>
-            <span className="muted small block">O ícone fica na barra de menus. A sincronização roda em segundo plano mesmo com o app fechado.</span>
+            <span className="muted small block">Os avisos e o registro de atividade precisam do TwinFolders aberto; ele fica só como um ícone na barra. A sincronização continua mesmo com ele fechado.{role !== "personal" && " Num escritório, deixe ligado."}</span>
           </span>
           <input type="checkbox" className="switch" checked={!!autostart} disabled={autostart === null} onChange={toggle} />
         </label>
         <RolePicker role={role} onChange={onRole} hubName={ws.hubName} />
+        <OwnerPassword onPasteInvite={onPasteInvite} />
         <SecurityChecklist />
         <div className="actions">
           <button className="btn" onClick={onClose}>Fechar</button>

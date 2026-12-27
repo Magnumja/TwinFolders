@@ -50,10 +50,11 @@ pub fn read(dir: &Path) -> Vec<AuditEntry> {
     let Ok(f) = std::fs::File::open(dir.join(FILE)) else {
         return Vec::new();
     };
+    // Split as bytes: one damaged line must not hide the rest.
     std::io::BufReader::new(f)
-        .lines()
+        .split(b'\n')
         .map_while(Result::ok)
-        .filter_map(|l| serde_json::from_str(&l).ok())
+        .filter_map(|l| serde_json::from_slice(&l).ok())
         .collect()
 }
 
@@ -70,7 +71,8 @@ pub fn record(dir: &Path, at: u64, action: &str, detail: &str) {
         return;
     };
     if let Ok(mut f) = open(&path, true) {
-        let _ = writeln!(f, "{line}");
+        // Starts its own line even after one cut short.
+        let _ = write!(f, "\n{line}\n");
     }
     let all = read(dir);
     if all.len() > KEEP + KEEP / 4 {
@@ -100,6 +102,11 @@ mod tests {
         assert_eq!(back.len(), 2);
         assert_eq!(back[0].detail, "note-ana[31m");
         assert_eq!(back[1].action, "device.removed");
+        let mut raw = std::fs::read(d.join(FILE)).unwrap();
+        raw.extend(b"{\"at\":3,\"action\":\"caf\xc3");
+        std::fs::write(d.join(FILE), raw).unwrap();
+        record(&d, 4, "after", "");
+        assert_eq!(read(&d).last().unwrap().action, "after");
         for i in 0..(KEEP + KEEP / 4 + 5) as u64 {
             record(&d, i, "x", "y");
         }

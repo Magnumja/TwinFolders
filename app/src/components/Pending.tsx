@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
-import type { Overview } from "../types";
+import { invoke } from "../lib/invoke";
+import { ask, open } from "@tauri-apps/plugin-dialog";
+import type { Overview, PendingFolder } from "../types";
 import { shortId } from "../lib/format";
 import { AnimatePresence, motion } from "motion/react";
 import { motionTokens, springs } from "../lib/motion-tokens";
@@ -13,11 +13,18 @@ import { connectionKind } from "../lib/space";
 import { parseInviteTag } from "../lib/invite";
 import { useInvites } from "./Invite";
 import { useRole } from "./Team";
+import { useLock } from "./Lock";
+
+/** How the backend says the folder already exists there, with files. */
+const EXISTS = /^\[existe\]\s*/;
 
 /** Pairing requests and folder offers: nothing is accepted automatically. */
 export function Pending({ overview, onChange }: { overview: Overview; onChange: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // The chosen place already has that folder, with files: only used if the person insists.
+  const [taken, setTaken] = useState<{ key: string; path: string; text: string } | null>(null);
+  const { guard } = useLock();
   const toast = useToast();
   const m = useSafeMotion(motionTokens.distance.sm);
   const { pendingDevices, pendingFolders } = overview;
@@ -48,20 +55,43 @@ export function Pending({ overview, onChange }: { overview: Overview; onChange: 
     }
   };
 
-  const accept = async (folderId: string, offeredBy: string, label: string) => {
-    const path = await open({ directory: true, multiple: false, title: `Onde guardar "${label || folderId}" neste computador?` });
-    if (typeof path !== "string") return;
-    setBusy(folderId);
+  const refuse = async (deviceId: string, devName: string) => {
+    const clean = parseInviteTag(devName).name || shortId(deviceId);
+    const ok = await ask(`Recusar ${clean}? Ele não aparece mais aqui. Para deixá-lo entrar depois, gere um convite novo.`, { title: "Recusar pedido", kind: "warning", okLabel: "Recusar", cancelLabel: "Cancelar" });
+    if (!ok) return;
+    setBusy(deviceId);
     setError(null);
     try {
-      await invoke("accept_folder", { folderId, offeredBy, label, path });
-      toast("ok", `"${label || folderId}" aceita. A sincronização começou.`);
+      await invoke("refuse_device", { deviceId, name: devName });
+      toast("ok", `Pedido de ${clean} recusado.`);
       onChange();
     } catch (e) {
-      setError(String(e));
+      setError(`Não foi possível recusar: ${e}`);
     } finally {
       setBusy(null);
     }
+  };
+
+  const keyOf = (f: PendingFolder) => `${f.folderId}-${f.offeredBy}`;
+  const store = async (f: PendingFolder, path: string, useExisting: boolean) => {
+    setBusy(f.folderId);
+    setError(null);
+    setTaken(null);
+    try {
+      const at = await invoke<string>("accept_folder", { folderId: f.folderId, offeredBy: f.offeredBy, label: f.label, path, useExisting });
+      toast("ok", `“${f.label || f.folderId}” aceita e guardada em ${at}. A sincronização começou.`);
+      onChange();
+    } catch (e) {
+      const text = String(e);
+      if (EXISTS.test(text)) setTaken({ key: keyOf(f), path, text: text.replace(EXISTS, "") });
+      else setError(text);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const accept = async (f: PendingFolder) => {
+    const path = await open({ directory: true, multiple: false, title: `Onde guardar "${f.label || f.folderId}" neste computador?` });
+    if (typeof path === "string") await store(f, path, false);
   };
 
   return (
@@ -95,7 +125,10 @@ export function Pending({ overview, onChange }: { overview: Overview; onChange: 
               {role === "member" && <p className="sub">Num escritório, só a central aprova computadores. Nada para você fazer aqui.</p>}
             </div>
             {role !== "member" && (
-              <motion.button className="btn btn-primary" disabled={busy === d.deviceId} onClick={() => approve(d.deviceId, d.name)} whileTap={m.press}>Aprovar</motion.button>
+              <div className="actions">
+                <motion.button className="btn" disabled={busy === d.deviceId} onClick={() => refuse(d.deviceId, d.name)} aria-label={`Recusar ${tag.name || "computador sem nome"}`} whileTap={m.press}>Recusar</motion.button>
+                <motion.button className="btn btn-primary" disabled={busy === d.deviceId} onClick={() => approve(d.deviceId, d.name)} whileTap={m.press}>Aprovar</motion.button>
+              </div>
             )}
           </motion.article>
           );
@@ -104,9 +137,16 @@ export function Pending({ overview, onChange }: { overview: Overview; onChange: 
           <motion.article key={`${f.folderId}-${f.offeredBy}`} className="card row pending" {...item}>
             <div className="grow">
               <strong>{name(f.offeredBy)}</strong> quer compartilhar a pasta <strong>{f.label || f.folderId}</strong>
-              <p className="sub">Ao aceitar, você escolhe onde guardar a pasta neste computador. Depois disso, alterações e exclusões feitas em um computador também acontecem nos outros que a compartilham.</p>
+              <p className="sub">Vamos criar a pasta “{f.label || f.folderId}” dentro do local que você escolher. Seus outros arquivos não entram. Depois disso, alterações e exclusões feitas em um computador também acontecem nos outros que a compartilham.</p>
+              {taken?.key === keyOf(f) && (
+                <div className="notice notice-wait taken" role="alert">
+                  <strong>{taken.text}</strong>
+                  <p>Só use essa pasta se este computador substitui outro e os arquivos dela são os mesmos: tudo o que está lá vai para todos os computadores que têm “{f.label || f.folderId}”.</p>
+                  <button className="btn" disabled={busy === f.folderId} onClick={() => guard(() => store(f, taken.path, true))}>Usar esta pasta mesmo assim</button>
+                </div>
+              )}
             </div>
-            <motion.button className="btn btn-primary" disabled={busy === f.folderId} onClick={() => accept(f.folderId, f.offeredBy, f.label)} whileTap={m.press}>Escolher onde guardar…</motion.button>
+            <motion.button className="btn btn-primary" disabled={busy === f.folderId} onClick={() => accept(f)} whileTap={m.press}>Escolher onde guardar…</motion.button>
           </motion.article>
         ))}
         </AnimatePresence>

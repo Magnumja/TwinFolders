@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core IPC, autostart toggle, folder picker and confirm dialogs",
+  "description": "Main window: core IPC, folder picker and confirm dialogs",
   "windows": ["main"],
-  "permissions": ["core:default", "autostart:allow-enable", "autostart:allow-disable", "autostart:allow-is-enabled", "dialog:allow-open", "dialog:allow-ask", "dialog:allow-message"]
+  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-ask", "dialog:allow-message"]
 }

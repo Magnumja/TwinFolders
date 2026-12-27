@@ -10,13 +10,14 @@
 //! - `UpToDate` otherwise.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::client::{
-    Completion, Connection, FolderStatus, PendingDevice, PendingFolder, Result, SyncthingClient,
+    self, Completion, Connection, FolderStatus, PendingDevice, PendingFolder, Result,
+    SyncthingClient,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -32,6 +33,9 @@ pub enum FolderHealth {
     Paused,
     Error {
         message: String,
+        /// Files that failed while the rest of the folder keeps syncing;
+        /// 0 when the whole folder stopped.
+        files: u64,
     },
 }
 
@@ -48,6 +52,11 @@ pub struct PeerProgress {
     /// False while the computer is connected but has not accepted the folder
     /// (Syncthing's remoteState "notSharing").
     pub accepted: bool,
+    /// The folder is paused on that computer: it receives nothing.
+    pub paused: bool,
+    /// Connected with files still to receive, but nothing has moved for
+    /// [`STALL_AFTER`]: full disk, open file, blocked program.
+    pub stalled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -60,7 +69,7 @@ pub struct FolderView {
     pub need_bytes: u64,
     pub global_bytes: u64,
     pub peers: Vec<PeerProgress>,
-    /// RFC3339 time of the last file synced in this folder, if any.
+    /// RFC3339 time of the last known file change in this folder, if any.
     pub last_sync: Option<String>,
 }
 
@@ -92,11 +101,39 @@ pub struct Overview {
     pub pending_folders: Vec<PendingFolder>,
 }
 
-/// Byte counters from the previous snapshot, for transfer rates.
+/// How long without progress before a peer counts as stuck.
+pub const STALL_AFTER: Duration = Duration::from_secs(30 * 60);
+/// Traffic to a peer that still counts as "nothing is moving".
+const STALL_NOISE_BYTES: u64 = 1_000_000;
+
+/// What a peer still needed, since when, and the bytes sent to it by then.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Progress {
+    need: (u64, u64, u64),
+    since: Instant,
+    sent: u64,
+}
+
+/// From the previous snapshot: byte counters for transfer rates, and what
+/// each peer lacked in each folder.
 #[derive(Debug, Clone)]
 pub struct RateSample {
     at: Instant,
     totals: HashMap<String, (u64, u64)>,
+    progress: HashMap<(String, String), Progress>,
+}
+
+/// Keeps the older mark while a peer needs exactly the same and hardly any
+/// byte went out.
+fn mark(prev: Option<Progress>, need: (u64, u64, u64), sent: u64, now: Instant) -> Progress {
+    match prev {
+        Some(p) if p.need == need && sent >= p.sent && sent - p.sent < STALL_NOISE_BYTES => p,
+        _ => Progress {
+            need,
+            since: now,
+            sent,
+        },
+    }
 }
 
 /// Rule for one folder; see module docs.
@@ -104,18 +141,19 @@ pub fn folder_health(status: &FolderStatus, paused: bool, peers: &[PeerProgress]
     if paused {
         return FolderHealth::Paused;
     }
-    if status.state == "error" || status.errors > 0 || status.pull_errors > 0 {
-        let message = status
-            .error
-            .clone()
-            .filter(|e| !e.is_empty())
-            .unwrap_or_else(|| {
-                format!(
-                    "{} arquivo(s) com erro",
-                    status.errors.max(status.pull_errors)
-                )
-            });
-        return FolderHealth::Error { message };
+    let reason = status.error.clone().filter(|e| !e.is_empty());
+    let files = status.errors.max(status.pull_errors);
+    if status.state == "error" || reason.is_some() {
+        return FolderHealth::Error {
+            message: reason.unwrap_or_default(),
+            files: 0,
+        };
+    }
+    if files > 0 {
+        return FolderHealth::Error {
+            message: String::new(),
+            files,
+        };
     }
     if status.state.starts_with("scan") {
         return FolderHealth::Scanning;
@@ -128,7 +166,9 @@ pub fn folder_health(status: &FolderStatus, paused: bool, peers: &[PeerProgress]
     let local_busy = status.need_bytes > 0 || status.state.starts_with("sync");
     let connected_min = peers
         .iter()
-        .filter(|p| p.connected)
+        // Paused there or stuck is that computer's problem, shown on it: the
+        // folder must not read "syncing" for days.
+        .filter(|p| p.connected && !p.paused && !p.stalled)
         .filter_map(|p| p.completion)
         .fold(100.0_f64, f64::min);
     if local_busy || connected_min < 100.0 {
@@ -136,10 +176,22 @@ pub fn folder_health(status: &FolderStatus, paused: bool, peers: &[PeerProgress]
             percent: progress(local_pct.min(connected_min), true),
         };
     }
-    if peers.iter().any(|p| !p.connected) {
+    if peers.iter().any(|p| !p.connected || p.paused || p.stalled) {
         return FolderHealth::WaitingForPeer;
     }
     FolderHealth::UpToDate
+}
+
+/// A file failed only because the computer that has it went away.
+fn peer_left(reason: &str) -> bool {
+    [
+        "connection closed",
+        "no connected device has the required version",
+        "no available source device",
+        "peers who had this file went away",
+    ]
+    .iter()
+    .any(|m| reason.contains(m))
 }
 
 /// What can honestly be said about a peer from Syncthing's completion reply.
@@ -183,7 +235,7 @@ pub fn rate(prev: Option<(u64, u64)>, now: (u64, u64), elapsed_s: f64) -> (f64, 
 
 /// Seconds since the Unix epoch for an RFC3339 timestamp
 /// (`YYYY-MM-DDTHH:MM:SS[.frac](Z|±HH:MM)`), as Syncthing emits them.
-fn to_unix(s: &str) -> Option<i64> {
+pub fn to_unix(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     if b.len() < 20
         || b[4] != b'-'
@@ -237,7 +289,7 @@ fn valid_time(s: &str) -> Option<&str> {
 }
 
 /// The more recent of two timestamps.
-fn newest(a: Option<&str>, b: Option<&str>) -> Option<String> {
+pub fn newest(a: Option<&str>, b: Option<&str>) -> Option<String> {
     match (a.and_then(valid_time), b.and_then(valid_time)) {
         (Some(x), Some(y)) => Some(if to_unix(y) > to_unix(x) { y } else { x }.to_string()),
         (x, y) => x.or(y).map(String::from),
@@ -299,26 +351,82 @@ pub fn collect(c: &SyncthingClient, prev: Option<&RateSample>) -> Result<(Overvi
         })
         .collect();
 
+    let mut progress_marks = HashMap::new();
     let mut folders = Vec::new();
     for f in &folders_cfg {
-        let status = c.folder_status(&f.id)?;
+        let status = match c.folder_status(&f.id) {
+            Ok(s) => s,
+            // Removed since the list was read.
+            Err(client::Error::Http { status: 404, .. }) => continue,
+            // One slow folder must not hide all the others.
+            // Busy, as in a huge first scan: slow is not stopped.
+            Err(client::Error::Timeout) => FolderStatus {
+                state: "scanning".into(),
+                ..Default::default()
+            },
+            Err(e @ client::Error::Http { .. }) => FolderStatus {
+                state: "error".into(),
+                error: Some(e.to_string()),
+                ..Default::default()
+            },
+            Err(e) => return Err(e),
+        };
         let mut peers = Vec::new();
         for fd in f.devices.iter().filter(|fd| fd.device_id != my_id) {
             let connected = conns
                 .get(&fd.device_id)
                 .map(|c| c.connected)
                 .unwrap_or(false);
-            let (completion, accepted) =
-                peer_completion(connected, c.completion(&f.id, Some(&fd.device_id)).ok());
+            let reply = c.completion(&f.id, Some(&fd.device_id)).ok();
+            let paused = connected
+                && reply.as_ref().and_then(|r| r.remote_state.as_deref()) == Some("paused");
+            let need = reply
+                .as_ref()
+                .map(|r| (r.need_bytes, r.need_items, r.need_deletes))
+                .unwrap_or_default();
+            let (completion, accepted) = peer_completion(connected, reply);
+            let mut stalled = false;
+            // Only while it could be receiving: the clock starts over after
+            // a disconnection, a pause or once complete.
+            // Nor while files are missing here: what the peer lacks may be
+            // on a third computer that left, and nothing is wrong with it.
+            if connected
+                && accepted
+                && !paused
+                && !f.paused
+                && status.need_bytes == 0
+                && need != (0, 0, 0)
+            {
+                let key = (f.id.clone(), fd.device_id.clone());
+                let sent = totals.get(&fd.device_id).map_or(0, |t: &(u64, u64)| t.1);
+                let m = mark(
+                    prev.and_then(|p| p.progress.get(&key).copied()),
+                    need,
+                    sent,
+                    now,
+                );
+                stalled = now.duration_since(m.since) >= STALL_AFTER;
+                progress_marks.insert(key, m);
+            }
             peers.push(PeerProgress {
                 device_id: fd.device_id.clone(),
                 name: names.get(fd.device_id.as_str()).unwrap_or(&"").to_string(),
                 connected,
                 completion,
                 accepted,
+                paused,
+                stalled,
             });
         }
-        let health = folder_health(&status, f.paused, &peers);
+        let mut health = folder_health(&status, f.paused, &peers);
+        if matches!(health, FolderHealth::Error { files: 1.., .. })
+            && peers.iter().any(|p| !p.connected)
+            && c.folder_errors(&f.id)
+                .is_ok_and(|l| !l.is_empty() && l.iter().all(|e| peer_left(&e.error)))
+        {
+            // Someone closed the laptop halfway: nothing to fix here.
+            health = FolderHealth::WaitingForPeer;
+        }
         folders.push(FolderView {
             id: f.id.clone(),
             label: if f.label.is_empty() {
@@ -331,12 +439,9 @@ pub fn collect(c: &SyncthingClient, prev: Option<&RateSample>) -> Result<(Overvi
             need_bytes: status.need_bytes,
             global_bytes: status.global_bytes,
             peers,
-            // Newest of "last file received" and "reached current state": on
-            // the side that created the files nothing is ever received.
-            last_sync: newest(
-                str_at(&folder_stats, &[&f.id, "lastFile", "at"]),
-                status.state_changed.as_deref(),
-            ),
+            // Last file received. The app adds changes made here, which it
+            // records; Syncthing's state time moves on every rescan.
+            last_sync: str_at(&folder_stats, &[&f.id, "lastFile", "at"]).map(String::from),
         });
     }
     folders.sort_by_key(|f| f.label.to_lowercase());
@@ -352,7 +457,11 @@ pub fn collect(c: &SyncthingClient, prev: Option<&RateSample>) -> Result<(Overvi
             pending_devices,
             pending_folders,
         },
-        RateSample { at: now, totals },
+        RateSample {
+            at: now,
+            totals,
+            progress: progress_marks,
+        },
     ))
 }
 
@@ -380,6 +489,8 @@ mod tests {
             connected,
             completion: Some(completion),
             accepted: true,
+            paused: false,
+            stalled: false,
         }
     }
 
@@ -422,7 +533,8 @@ mod tests {
         assert_eq!(
             folder_health(&e, false, &[]),
             FolderHealth::Error {
-                message: "folder path missing".into()
+                message: "folder path missing".into(),
+                files: 0
             }
         );
         let mut pe = st("idle", 0, 1, 1);
@@ -430,7 +542,8 @@ mod tests {
         assert_eq!(
             folder_health(&pe, false, &[]),
             FolderHealth::Error {
-                message: "2 arquivo(s) com erro".into()
+                message: String::new(),
+                files: 2
             }
         );
         assert_eq!(
@@ -445,6 +558,32 @@ mod tests {
             folder_health(&st("idle", 0, 0, 0), false, &[peer(true, 100.0)]),
             FolderHealth::UpToDate
         );
+    }
+
+    #[test]
+    fn a_peer_that_needs_the_same_for_long_is_stalled_not_syncing() {
+        let t = Instant::now();
+        let later = t + STALL_AFTER;
+        let m = mark(None, (10, 1, 0), 0, t);
+        assert_eq!(mark(Some(m), (10, 1, 0), 500, later).since, t);
+        assert_eq!(mark(Some(m), (9, 1, 0), 500, later).since, later);
+        // One huge file still going out is progress.
+        assert_eq!(mark(Some(m), (10, 1, 0), 2_000_000, later).since, later);
+        for stuck in [
+            PeerProgress {
+                stalled: true,
+                ..peer(true, 97.0)
+            },
+            PeerProgress {
+                paused: true,
+                ..peer(true, 97.0)
+            },
+        ] {
+            assert_eq!(
+                folder_health(&st("idle", 0, 100, 100), false, &[stuck]),
+                FolderHealth::WaitingForPeer
+            );
+        }
     }
 
     #[test]

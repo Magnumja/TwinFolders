@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use twinfolders_core::lock;
 use twinfolders_core::service::{self, ServiceConfig};
 use twinfolders_core::setup;
 
@@ -88,7 +89,17 @@ fn find_syncthing(explicit: Option<PathBuf>) -> Result<PathBuf, String> {
     })
 }
 
+/// A team computer protected by the owner's password is changed in the app,
+/// which asks for it.
+fn refuse_if_protected(cmd: &Cmd) -> Result<(), String> {
+    if *cmd != Cmd::Status && lock::app_config_dir().is_some_and(|d| lock::is_protected(&d)) {
+        return Err("este computador do time é protegido pela senha da central. Abra o TwinFolders e tire a proteção em Preferências antes de mexer no serviço.".into());
+    }
+    Ok(())
+}
+
 fn run(cmd: Cmd) -> Result<(), String> {
+    refuse_if_protected(&cmd)?;
     match cmd {
         Cmd::Install {
             syncthing,

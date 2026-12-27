@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, motion } from "motion/react";
 import type { DeviceView, FolderConflicts, FolderView } from "../types";
@@ -14,6 +14,7 @@ import { useMedia } from "../hooks/useMedia";
 import type { Actions } from "./actions";
 import { useToast } from "./Toasts";
 import { useRole } from "./Team";
+import { useLock } from "./Lock";
 import { ActionMenu, type MenuItem } from "./Menu";
 import { FolderReach } from "./FolderReach";
 import { Empty, IconFolder, IconPlus, IconSearch, Mark, Tabs, type MarkKind } from "./ui";
@@ -22,6 +23,7 @@ const HERE = hereFor();
 
 export function useFolderActions(f: FolderView, actions: Actions) {
   const toast = useToast();
+  const { guard } = useLock();
   const reveal = async () => {
     try {
       await invoke("reveal_folder", { folderId: f.id });
@@ -29,8 +31,7 @@ export function useFolderActions(f: FolderView, actions: Actions) {
       toast("error", String(e));
     }
   };
-  const togglePause = async () => {
-    const paused = f.health.kind !== "paused";
+  const setPaused = async (paused: boolean) => {
     try {
       await invoke("set_folder_paused", { folderId: f.id, paused });
       toast("ok", paused ? `"${f.label}" pausada. Nada muda até você retomar.` : `"${f.label}" voltou a sincronizar.`);
@@ -40,6 +41,8 @@ export function useFolderActions(f: FolderView, actions: Actions) {
       await actions.refresh();
     }
   };
+  // Resuming is always free; stopping the sync is what the owner protects.
+  const togglePause = () => (f.health.kind === "paused" ? setPaused(false) : guard(() => setPaused(true)));
   const remove = async () => {
     const ok = await ask(
       `Parar de sincronizar "${f.label}"?\n\nOs arquivos continuam neste computador e nos outros; só a sincronização é desligada.`,
@@ -55,7 +58,7 @@ export function useFolderActions(f: FolderView, actions: Actions) {
       await actions.refresh();
     }
   };
-  return { reveal, togglePause, remove };
+  return { reveal, togglePause, remove: () => guard(remove) };
 }
 
 /** Folder actions, grouped: open/share · history/ignores · pause/stop (last, red). */
@@ -63,10 +66,12 @@ function RowMenu({ f, actions, onReach }: { f: FolderView; actions: Actions; onR
   const role = useRole();
   const act = useFolderActions(f, actions);
   const items: MenuItem[] = [{ label: `Abrir no ${FILE_MANAGER}`, onSelect: act.reveal }];
+  if (f.health.kind === "error") items.push({ label: "Ver o que houve", onSelect: () => actions.problem(f) });
   if (f.peers.length > 0) items.push({ label: "Onde já chegou", onSelect: onReach });
   if (role !== "member") items.push({ label: "Compartilhar com…", onSelect: () => actions.share(f) });
   items.push(
     "separator",
+    { label: "Recuperar arquivo…", onSelect: () => actions.recover(f.id) },
     { label: "Histórico de versões", onSelect: () => actions.versions(f) },
     { label: "Arquivos ignorados", onSelect: () => actions.ignores(f) },
     "separator",
@@ -121,7 +126,8 @@ function ReachCell({ f, onReach }: { f: FolderView; onReach: () => void }) {
   const { total, behind } = folderReach(f);
   if (total === 0 || f.health.kind === "paused") return <span className="cell-state is-none"><Mark kind={total === 0 ? "none" : "paused"} /> {total === 0 ? "Só aqui" : "Pausada"}</span>;
   const all = behind.length === 0;
-  const kind: MarkKind = all ? "ok" : behind.some((b) => b.why === "sending") ? "busy" : "off";
+  const stuck = behind.some((b) => b.why === "paused" || b.why === "stalled");
+  const kind: MarkKind = all ? "ok" : stuck ? "wait" : behind.some((b) => b.why === "sending") ? "busy" : "off";
   return (
     <button className={`cell-state is-${kind}`} onClick={onReach} title={reachText(behind)} aria-label={`${all ? "Em dia nos outros" : reachText(behind)}. Ver “${f.label}” em cada computador`}>
       <Mark kind={kind} percent={30} />
@@ -143,7 +149,11 @@ function FolderRow({ f, actions, columns, devices, conflict, onReach }: { f: Fol
             {formatBytes(f.globalBytes)}
             {!columns && devices.length > 1 && <>, {sharedWith(f, devices).replace(/^./, (c) => c.toLowerCase())}</>}
           </span>
-          {h.detail && <span className="error small block">{h.detail}</span>}
+          {h.detail && (
+            <span className="error small block">
+              {h.detail}. <button className="inline-link" onClick={() => actions.problem(f)} aria-label={`Ver o que houve com a pasta ${f.label}`}>Ver o que houve</button>
+            </span>
+          )}
           {/* a folder can be synced and still hold a file with two versions */}
           {conflict && <span className="folder-conflict">Duas versões de {conflict.first}{conflict.n > 1 ? ` e mais ${conflict.n - 1}` : ""}</span>}
         </span>
@@ -164,6 +174,8 @@ function FolderRow({ f, actions, columns, devices, conflict, onReach }: { f: Fol
 export function FoldersTable({ folders, actions, limit, title = "Suas pastas", devices = [], bare, conflicts, here = HERE }: { folders: FolderView[]; actions: Actions; limit?: number; title?: string; devices?: DeviceView[]; bare?: boolean; conflicts?: FolderConflicts[]; here?: string }) {
   // No other computer yet: adding a folder would have nowhere to go.
   const noPeer = devices.length === 0;
+  // The central is the exception: it prepares folders before the first invite.
+  const canAdd = useRole() === "hub" || !noPeer;
   const byFolder = new Map((conflicts ?? []).filter((c) => c.conflicts.length > 0).map((c) => [c.folderId, { n: c.conflicts.length, first: c.conflicts[0].originalPath.split("/").pop() ?? c.conflicts[0].originalPath }]));
   const [tab, setTab] = useState<FolderTab>("all");
   const [query, setQuery] = useState("");
@@ -197,8 +209,8 @@ export function FoldersTable({ folders, actions, limit, title = "Suas pastas", d
         <Empty
           icon={<IconFolder size={28} />}
           title="Nenhuma pasta ainda"
-          text={noPeer ? "Primeiro conecte outro computador. Depois, escolha a pasta que vai ficar igual nos dois." : "Escolha uma pasta para manter igual entre os seus computadores."}
-          action={noPeer ? <button className="btn" onClick={() => actions.go("computers")}>Ir para Computadores</button> : <button className="btn btn-primary" onClick={actions.add}><IconPlus /> Adicionar pasta</button>}
+          text={!canAdd ? "Primeiro conecte outro computador. Depois, escolha a pasta que vai ficar igual nos dois." : noPeer ? "Escolha as pastas do escritório. Você decide quem recebe cada uma ao gerar o convite." : "Escolha uma pasta para manter igual entre os seus computadores."}
+          action={!canAdd ? <button className="btn" onClick={() => actions.go("computers")}>Ir para Computadores</button> : <button className="btn btn-primary" onClick={actions.add}><IconPlus /> Adicionar pasta</button>}
         />
       ) : (
         <>

@@ -1,6 +1,6 @@
 "use client";
 import { useId, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import { AnimatePresence, motion } from "motion/react";
 import type { ConflictEntry, FolderConflicts, Overview, Resolution, ResolveOutcome } from "../types";
 import { authorOf, baseName, totalConflicts, versionTag } from "../lib/conflicts";
@@ -8,16 +8,16 @@ import { formatBytes } from "../lib/format";
 import { FILE_MANAGER } from "../lib/platform";
 
 /** "1 de dezembro, 01:10"; the raw value only if the date cannot be read. */
-function when(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("pt-BR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+function when(at: string | number): string {
+  const d = new Date(typeof at === "number" ? at * 1000 : at.replace(" ", "T"));
+  return Number.isNaN(d.getTime()) ? String(at) : d.toLocaleString("pt-BR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 }
 import { motionTokens, springs } from "../lib/motion-tokens";
 import { staggerContainer, useSafeMotion } from "../hooks/useSafeMotion";
 import { useToast } from "./Toasts";
 import { IconAlert } from "./ui";
 
-const LABEL: Record<Resolution, string> = { keepMine: "Manter a atual", keepOther: "Usar a cópia", keepBoth: "Manter as duas" };
+const LABEL: Record<Resolution, string> = { keepMine: "Manter a atual", keepOther: "Usar a outra", keepBoth: "Manter as duas" };
 
 function ConflictCard({
   folder,
@@ -42,11 +42,11 @@ function ConflictCard({
   const effect = (r: Resolution) =>
     r === "keepMine"
       ? c.originalSize === null
-        ? `O arquivo continua apagado. A cópia de ${author} vai para o histórico de versões da pasta.`
-        : `Fica a versão atual${cur}. A cópia de ${author} (${copy}) vai para o histórico de versões da pasta.`
+        ? `O arquivo continua apagado. A outra versão (${copy}) vai para o histórico de versões da pasta.`
+        : `Fica a versão atual${cur}. A outra versão (${copy}) vai para o histórico de versões da pasta.`
       : r === "keepOther"
-        ? `A cópia de ${author} (${copy}) passa a ser “${name}”. A versão atual${cur} vai para o histórico de versões da pasta.`
-        : `As duas ficam na pasta: a cópia de ${author} fica ao lado de “${name}”, com “(conflito …)” no nome. Nada vai para o histórico.`;
+        ? `A outra versão (${copy}) passa a ser “${name}”. A versão atual${cur} vai para o histórico de versões da pasta.`
+        : `As duas ficam na pasta: a outra fica ao lado de “${name}”, com “(outra versão …)” no nome. Nada vai para o histórico.`;
 
   const resolve = async (r: Resolution) => {
     setBusy(r);
@@ -105,19 +105,20 @@ function ConflictCard({
         <div className="grow">
           <strong className="ellipsis" title={c.originalPath}>{baseName(c.originalPath)}</strong>
           <p className="sub path" title={`${folder.label}/${c.originalPath}`}>{folder.label} / {c.originalPath}</p>
+          <p className="sub small">Conflito encontrado em {when(c.when)}.</p>
         </div>
       </div>
       <div className="versions" role="group" aria-label={`Resolver ${name}`}>
         <div className="version">
-          <strong>Versão atual</strong>
+          <strong>Versão atual, de {author}</strong>
           <span className="version-size">{c.originalSize === null ? "Apagada" : formatBytes(c.originalSize)}</span>
-          <span className="sub">A que está na pasta agora.</span>
+          <span className="sub">{c.originalSize === null ? "Não está mais na pasta." : c.originalModified === null ? "A que está na pasta agora." : `Alterada em ${when(c.originalModified)}.`}</span>
           {choice("keepMine")}
         </div>
         <div className="version">
-          <strong>Cópia em conflito</strong>
+          <strong>A outra versão</strong>
           <span className="version-size">{formatBytes(c.conflictSize)}</span>
-          <span className="sub">De {author}, alterada em <time dateTime={c.when}>{when(c.when)}</time>.</span>
+          <span className="sub">{c.conflictModified === null ? "A que não ficou no lugar do arquivo." : `Alterada em ${when(c.conflictModified)}.`}</span>
           {choice("keepOther")}
         </div>
       </div>

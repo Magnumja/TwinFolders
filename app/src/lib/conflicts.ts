@@ -7,7 +7,7 @@ export function versionTag(d: Date = new Date()): string {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 }
 
-/** Who made the conflicting change, from the short ID in the file name. */
+/** Who made the current version, from the short ID in the copy's name (the winner's, not the copy's author). */
 export function authorOf(short: string, myId: string, devices: { id: string; name: string }[]): string {
   if (myId.startsWith(short)) return "este computador";
   const d = devices.find((x) => x.id.startsWith(short));

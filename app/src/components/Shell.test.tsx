@@ -3,7 +3,6 @@ import { cleanup, render } from "@testing-library/react";
 import type { Overview, Workspace } from "../types";
 import type { Role } from "../types";
 
-vi.mock("@tauri-apps/plugin-autostart", () => ({ enable: vi.fn(), disable: vi.fn(), isEnabled: async () => false }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: vi.fn(), open: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));

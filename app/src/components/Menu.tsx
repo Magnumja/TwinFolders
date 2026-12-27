@@ -19,7 +19,10 @@ export function ActionMenu({ label, items }: { label: string; items: MenuItem[] 
   const items_ = () => Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
   // Opening moves focus into the menu; Escape gives it back to the row's trigger.
   useEffect(() => {
-    if (open) requestAnimationFrame(() => items_()[0]?.focus());
+    if (!open) return;
+    // Cancelled if something is picked first: it must not take the focus from the dialog that opened.
+    const id = requestAnimationFrame(() => items_()[0]?.focus());
+    return () => cancelAnimationFrame(id);
   }, [open]);
   const onMenuKey = (e: React.KeyboardEvent) => {
     const list = items_();

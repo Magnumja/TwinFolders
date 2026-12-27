@@ -5,6 +5,11 @@ name: Release
 # Run by pushing a tag like `v0.2.0`, or by hand from the Actions tab
 # (then only the build artifacts are produced, no release).
 #
+# Windows gets two installers. The .msi installs for the whole computer (Program
+# Files, needs an administrator): office computers must use it, because a
+# standard account cannot remove it. The -setup.exe installs for one account
+# (Tauri's default installMode, currentUser) and that person can remove it.
+#
 # Signing is optional and driven by repository secrets (docs/release.md):
 # without them the build still works, unsigned (Gatekeeper/SmartScreen warn).
 
@@ -115,4 +120,4 @@ jobs:
           ls -la out
           gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "TwinFolders $TAG" \
-            --notes "Instaladores para Mac (.dmg, Apple Silicon e Intel) e Windows (.msi ou -setup.exe). Confira os arquivos com SHA256SUMS. Passo a passo no README."
+            --notes "Instaladores para Mac (.dmg, Apple Silicon e Intel) e Windows (.msi para computadores de escritório; -setup.exe para uso pessoal). Confira os arquivos com SHA256SUMS. Passo a passo no README."

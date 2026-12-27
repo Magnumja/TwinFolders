@@ -6,10 +6,11 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use twinfolders_core::invite;
+use twinfolders_core::{invite, lock};
 
 const WORKSPACE: &str = "workspace.json";
 const INVITES: &str = "invites.json";
+const FORMER: &str = "former_devices.json";
 
 /// How this computer is used: a personal pair, the office's central
 /// computer (sees and orchestrates the team's), or a team member's.
@@ -71,15 +72,17 @@ pub fn now() -> u64 {
 }
 
 fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> T {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+    // A file cut short by a power loss must not quietly turn a team computer
+    // into a personal one: fall back to the copy of the last write.
+    [path.to_path_buf(), path.with_extension("bak")]
+        .iter()
+        .find_map(|p| serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok())
         .unwrap_or_default()
 }
 
 /// Writes `value` readable only by this account (invite codes are bearer
 /// secrets while they are valid).
-fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -96,16 +99,82 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
         use std::io::Write;
         let mut f = opts.open(&tmp).map_err(|e| e.to_string())?;
         f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        f.sync_all().map_err(|e| e.to_string())?;
     }
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+/// [`write_json`] plus the copy `read_json` falls back to.
+fn write_with_copy<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<(), String> {
+    let path = dir.join(name);
+    write_json(&path, value)?;
+    write_json(&path.with_extension("bak"), value)
 }
 
 pub fn read_workspace(dir: &Path) -> Workspace {
     read_json(&dir.join(WORKSPACE))
 }
 
+/// Installs from before the copy existed get one now.
+pub fn ensure_copy(dir: &Path) {
+    let main = dir.join(WORKSPACE);
+    let bak = main.with_extension("bak");
+    if bak.exists() {
+        return;
+    }
+    let good = std::fs::read_to_string(&main)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Workspace>(&s).ok());
+    if let Some(ws) = good {
+        let _ = write_json(&bak, &ws);
+    }
+}
+
 pub fn write_workspace(dir: &Path, ws: &Workspace) -> Result<(), String> {
-    write_json(&dir.join(WORKSPACE), ws)
+    write_with_copy(dir, WORKSPACE, ws)
+}
+
+/// Saves the owner's password record, or removes it.
+pub fn write_lock(dir: &Path, verifier: Option<&str>) -> Result<(), String> {
+    let path = dir.join(lock::LOCK_FILE);
+    match verifier {
+        Some(v) => write_json(
+            &path,
+            &lock::LockFile {
+                verifier: v.into(),
+                hub_id: None,
+                hub_name: None,
+            },
+        ),
+        None => match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        },
+    }
+}
+
+/// With an administrator's lock this is a team computer of that central,
+/// whatever the file in the person's account says.
+pub fn apply_admin_lock(mut ws: Workspace, admin: Option<lock::LockFile>) -> Workspace {
+    let Some(l) = admin else { return ws };
+    ws.role = Role::Member;
+    if l.hub_id.is_some() {
+        ws.hub_id = l.hub_id;
+        ws.hub_name = l.hub_name.or(ws.hub_name);
+    }
+    ws
+}
+
+/// Names of disconnected computers by short ID, so the activity list still
+/// says who made each change.
+pub fn read_former(dir: &Path) -> std::collections::BTreeMap<String, String> {
+    read_json(&dir.join(FORMER))
+}
+
+pub fn remember_former(dir: &Path, short_id: &str, name: &str) -> Result<(), String> {
+    let mut all = read_former(dir);
+    all.insert(short_id.into(), name.into());
+    write_json(&dir.join(FORMER), &all)
 }
 
 pub fn read_invites(dir: &Path) -> Vec<InviteRecord> {
@@ -116,7 +185,7 @@ pub fn read_invites(dir: &Path) -> Vec<InviteRecord> {
 pub fn write_invites(dir: &Path, list: &[InviteRecord]) -> Result<(), String> {
     let cutoff = now().saturating_sub(7 * 24 * 3600);
     let keep: Vec<&InviteRecord> = list.iter().filter(|r| r.expires > cutoff).collect();
-    write_json(&dir.join(INVITES), &keep)
+    write_with_copy(dir, INVITES, &keep)
 }
 
 /// An invite that can still be used: unused and not expired.
@@ -146,9 +215,8 @@ pub fn name_to_restore(ws: &Workspace, my_name: &str, hub_connected: bool) -> Op
     }
 }
 
-/// A team computer only pairs and shares with its central. This guards
-/// against mistakes in the app; it is not a boundary against the person
-/// at that computer, who can change the role in Preferences.
+/// A team computer only pairs and shares with its central. Leaving the
+/// team takes the owner's password, when there is one.
 pub fn member_guard(ws: &Workspace, device_ids: &[&str]) -> Result<(), String> {
     if ws.role != Role::Member {
         return Ok(());
@@ -215,10 +283,39 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o077, 0, "owner-only");
         }
+        std::fs::write(d.join(WORKSPACE), "\0\0").unwrap();
+        assert_eq!(read_workspace(&d), ws, "damaged file: last good copy");
         // Older files with only the role still load.
         std::fs::write(d.join(WORKSPACE), r#"{"role":"hub"}"#).unwrap();
         assert_eq!(read_workspace(&d).role, Role::Hub);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn owner_lock_is_saved_removed_and_the_admin_copy_wins() {
+        let d = tmpdir("lock");
+        write_lock(&d, Some("v")).unwrap();
+        let f = d.join(lock::LOCK_FILE);
+        assert_eq!(lock::read(&f).unwrap().verifier, "v");
+        write_lock(&d, None).unwrap();
+        write_lock(&d, None).unwrap();
+        assert!(lock::read(&f).is_none());
+        let _ = std::fs::remove_dir_all(&d);
+
+        assert_eq!(
+            apply_admin_lock(Workspace::default(), None).role,
+            Role::Personal
+        );
+        let ws = apply_admin_lock(
+            Workspace::default(),
+            Some(lock::LockFile {
+                verifier: "v".into(),
+                hub_id: Some("HUB".into()),
+                hub_name: Some("mac-ana".into()),
+            }),
+        );
+        assert_eq!(ws.role, Role::Member);
+        assert!(member_guard(&ws, &["OTHER"]).is_err());
     }
 
     #[test]

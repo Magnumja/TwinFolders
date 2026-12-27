@@ -139,6 +139,27 @@ Valores de referência: tarefa `\TwinFolders\Syncthing` (gatilho: logon do usuá
 - ☐ O menu ⋯ de um computador e o detalhe dele não mostram "Ver a tela" nem "Abrir terminal".
 - ☐ Pasta oferecida pela central: "Escolher onde guardar…" pergunta o local antes de aceitar.
 
+## Proteção no PC do funcionário (Fatia 12) — NÃO VERIFICADO
+
+O CI roda `protect-windows.ps1` num Windows de verdade, mas numa conta de administrador e sem o `.msi`. Aqui falta o caso real: conta **padrão**, administrador em **outra** conta.
+
+- ☐ Conta padrão: "Ligar agora" funciona sem pedir administrador (a tarefa `\TwinFolders\Syncthing` é criada).
+- ☐ Instalado pelo `-setup.exe`: "Reforçar com o administrador do Windows" recusa e pede o `.msi`.
+- ☐ Instalado pelo `.msi`: os scripts estão em `C:\Program Files\TwinFolders\scripts`. "Reforçar…" pede administrador; a janela fica aberta e termina em "Pronto", com a conta do **funcionário** e a central certas.
+- ☐ Syncthing do winget: a janela mostra "Syncthing conferido: assinado por …" (assinatura digital aceita).
+- ☐ Recusar o pedido de administrador: o app explica e nada muda.
+- ☐ `icacls C:\ProgramData\TwinFolders\lock.json` → só SISTEMA e Administradores com (F); Usuários com (RX).
+- ☐ Na conta padrão, PowerShell: `Disable-ScheduledTask -TaskPath '\TwinFolders\' -TaskName Syncthing` e `Unregister-ScheduledTask …` → acesso negado; `Set-Content C:\ProgramData\TwinFolders\lock.json x` → acesso negado.
+- ☐ `Stop-Process -Name syncthing -Force` → volta em até 5 min; nunca há dois processos.
+- ☐ Reiniciar e entrar com a conta padrão: a sincronização volta sozinha; o app mostra que o administrador protege o computador.
+- ☐ `Get-NetFirewallRule -Name TwinFolders-Syncthing` → entrada, perfil `Private`; `Get-NetConnectionProfile` → Tailscale como `Private`. Um arquivo da central chega.
+- ☐ Desinstalar em Configurações → Aplicativos, na conta padrão → pede administrador.
+- ☐ Atualizar com um `.msi` mais novo: a proteção e `bin\syncthing.exe` continuam.
+- ☐ Conta do funcionário administradora: aparece o aviso em destaque.
+- ☐ Nome de conta com acento e espaço: proteger e desfazer funcionam.
+- ☐ `-Undo` como administrador: a sincronização continua, `lock.json` some de ProgramData e a conta padrão volta a poder mudar a tarefa.
+- ☐ "Se esquecer a senha" do guia, do começo ao fim.
+
 ## 7. Resultados
 
 | Passo | Resultado | Observações |
@@ -153,3 +174,4 @@ Valores de referência: tarefa `\TwinFolders\Syncthing` (gatilho: logon do usuá
 | Conflitos e versionamento (Fatia 5) | NÃO VERIFICADO | |
 | SSH via Tailscale (Fatia 6) | NÃO VERIFICADO | |
 | Computador do time na 0.1.1 | NÃO VERIFICADO | |
+| Proteção no PC do funcionário (Fatia 12) | NÃO VERIFICADO | |

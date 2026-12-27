@@ -1,12 +1,12 @@
 "use client";
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { DeviceView, PreflightReport } from "../types";
 import { warningsFor } from "../lib/preflight";
 import { shortId } from "../lib/format";
 import { validSelection } from "../lib/team";
-import { DevicePicker } from "./Team";
+import { DevicePicker, useRole } from "./Team";
 import { Modal } from "./Modal";
 import { AnimatePresence, motion } from "motion/react";
 import { motionTokens, springs } from "../lib/motion-tokens";
@@ -18,6 +18,10 @@ function baseName(p: string): string {
 
 export function AddFolder({ devices, onClose, onDone }: { devices: DeviceView[]; onClose: () => void; onDone: (label: string, to: string[]) => void }) {
   const m = useSafeMotion(motionTokens.distance.sm);
+  // The central can prepare folders before its first invite.
+  const role = useRole();
+  const alone = devices.length === 0;
+  const ahead = alone && role === "hub";
   const [path, setPath] = useState<string | null>(null);
   const [report, setReport] = useState<PreflightReport | null>(null);
   const [label, setLabel] = useState("");
@@ -48,7 +52,7 @@ export function AddFolder({ devices, onClose, onDone }: { devices: DeviceView[];
 
   const warnings = report ? warningsFor(report) : [];
   const blocking = warnings.some((w) => w.blocking);
-  const canShare = !!path && !!report && validSelection(peerIds, devices) && label.trim() !== "" && (!blocking || ack) && !busy;
+  const canShare = !!path && !!report && (ahead || validSelection(peerIds, devices)) && label.trim() !== "" && (!blocking || ack) && !busy;
 
   const share = async () => {
     setBusy("Compartilhando…");
@@ -72,7 +76,7 @@ export function AddFolder({ devices, onClose, onDone }: { devices: DeviceView[];
 
   return (
     <Modal title="Adicionar pasta" onClose={onClose}>
-      {devices.length === 0 ? (
+      {alone && !ahead ? (
         <div className="form">
           <p className="hero-sub">Primeiro conecte outro computador. Em Computadores, cole o ID dele e aprove o pedido lá.</p>
           <div className="actions">
@@ -82,7 +86,7 @@ export function AddFolder({ devices, onClose, onDone }: { devices: DeviceView[];
       ) : (
         <div className="form">
           <p className="modal-intro">
-            Escolha uma pasta deste computador. Cada computador escolhido recebe um pedido em Pendências e escolhe onde guardar. Nada aqui é apagado ou substituído.
+            Escolha uma pasta deste computador. {ahead ? "" : "Cada computador escolhido recebe um pedido em Pendências e escolhe onde guardar. "}Nada aqui é apagado ou substituído.
           </p>
           <div className="field">
             <span className="field-label">Pasta neste computador</span>
@@ -137,7 +141,7 @@ export function AddFolder({ devices, onClose, onDone }: { devices: DeviceView[];
               </label>
               <div className="field">
                 <span className="field-label">Compartilhar com</span>
-                <DevicePicker devices={devices} selected={peerIds} onChange={setPeerIds} />
+                {ahead ? <p className="sub">Nenhum computador ainda: você escolhe quem recebe ao gerar o convite.</p> : <DevicePicker devices={devices} selected={peerIds} onChange={setPeerIds} />}
               </div>
               <label className="field">
                 <span className="field-label">Ignorar também (opcional, um padrão por linha)</span>
@@ -157,7 +161,7 @@ export function AddFolder({ devices, onClose, onDone }: { devices: DeviceView[];
           <div className="actions">
             <button className="btn" onClick={onClose}>Cancelar</button>
             <motion.button className="btn btn-primary" onClick={share} disabled={!canShare} whileTap={canShare ? m.press : undefined} transition={springs.snappy}>
-              {peerName ? `Oferecer a ${peerName}` : peerIds.length > 1 ? `Oferecer a ${peerIds.length} computadores` : "Oferecer pasta"}
+              {ahead ? "Adicionar pasta" : peerName ? `Oferecer a ${peerName}` : peerIds.length > 1 ? `Oferecer a ${peerIds.length} computadores` : "Oferecer pasta"}
             </motion.button>
           </div>
         </div>

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceView, FolderView, Overview } from "../types";
-import { arrivals, arrivalText, behindComputers, folderReach, foldersByDevice, namesList, others, hereCell, peerCell, peerStatus, reachAnswer, reachText, sharedWith, teamLine, validSelection } from "./team";
+import { silentDays, arrivals, arrivalText, behindComputers, folderReach, foldersByDevice, namesList, others, hereCell, peerCell, peerStatus, reachAnswer, reachText, sharedWith, teamLine, validSelection } from "./team";
 
 const dev = (id: string, name: string, connected = true): DeviceView => ({ id, name, connected, paused: false, address: "", lastSeen: null, inRate: 0, outRate: 0 });
 const folder = (id: string, peers: string[]): FolderView =>
-  ({ id, label: id, path: `/x/${id}`, health: { kind: "upToDate" }, needBytes: 0, globalBytes: 0, lastSync: null, peers: peers.map((p) => ({ deviceId: p, name: "", connected: true, completion: 100, accepted: true })) }) as FolderView;
+  ({ id, label: id, path: `/x/${id}`, health: { kind: "upToDate" }, needBytes: 0, globalBytes: 0, lastSync: null, peers: peers.map((p) => ({ deviceId: p, name: "", connected: true, completion: 100, accepted: true, paused: false, stalled: false })) }) as FolderView;
 
 const devices = [dev("A", "note-1"), dev("B", "note-2", false), dev("C", "pc-recepcao")];
 
@@ -46,7 +46,7 @@ describe("team helpers", () => {
 });
 
 describe("folder reach", () => {
-  const peer = (deviceId: string, name: string, connected: boolean, completion: number | null, accepted = true) => ({ deviceId, name, connected, completion, accepted });
+  const peer = (deviceId: string, name: string, connected: boolean, completion: number | null, accepted = true) => ({ deviceId, name, connected, completion, accepted, paused: false, stalled: false });
   const shared = (peers: ReturnType<typeof peer>[], kind: "upToDate" | "paused" = "upToDate") =>
     ({ id: "f", label: "F", path: "/f", health: { kind }, needBytes: 0, globalBytes: 0, lastSync: null, peers }) as FolderView;
 
@@ -83,7 +83,7 @@ describe("folder reach", () => {
 describe("folder reach, per computer", () => {
   const seen = () => "há 2 horas";
   const pc = { id: "W", name: "PC-de-Casa", connected: false, paused: false, address: "", lastSeen: "2026-12-01T10:00:00Z", inRate: 0, outRate: 0 };
-  const p = (connected: boolean, completion: number | null, accepted = true) => ({ deviceId: "W", name: "PC-de-Casa", connected, completion, accepted });
+  const p = (connected: boolean, completion: number | null, accepted = true) => ({ deviceId: "W", name: "PC-de-Casa", connected, completion, accepted, paused: false, stalled: false });
 
   it("only calls a connected computer at 100% current, and says what is known about the others", () => {
     expect(peerStatus(p(true, 100), pc, seen)).toMatchObject({ title: "Tem a versão mais recente", current: true, tone: "ok" });
@@ -108,7 +108,7 @@ describe("folder reach, per computer", () => {
 
 describe("arrivals", () => {
   const f = (peers: FolderView["peers"], health: FolderView["health"] = { kind: "upToDate" }): FolderView => ({ id: "c", label: "Contratos", path: "/c", health, needBytes: 0, globalBytes: 1, lastSync: null, peers });
-  const p = (name: string, completion: number | null, connected = true, accepted = true) => ({ deviceId: `${name.toUpperCase()}-AAAAAAA`, name, connected, completion, accepted });
+  const p = (name: string, completion: number | null, connected = true, accepted = true) => ({ deviceId: `${name.toUpperCase()}-AAAAAAA`, name, connected, completion, accepted, paused: false, stalled: false });
 
   it("says a folder arrived when a computer goes from a number below 100 to 100", () => {
     const a = arrivals([f([p("PC", 62)])], [f([p("PC", 100)])]);
@@ -132,14 +132,30 @@ describe("arrivals", () => {
 
 describe("peerCell", () => {
   const cell = (over: Partial<FolderView["peers"][number]>, health: FolderView["health"] = { kind: "upToDate" }) =>
-    peerCell({ id: "f", label: "F", path: "", health, needBytes: 0, globalBytes: 0, lastSync: null, peers: [{ deviceId: "A", name: "a", connected: true, completion: 100, accepted: true, ...over }] }, "A");
+    peerCell({ id: "f", label: "F", path: "", health, needBytes: 0, globalBytes: 0, lastSync: null, peers: [{ deviceId: "A", name: "a", connected: true, completion: 100, accepted: true, paused: false, stalled: false, ...over }] }, "A");
 
   it("says 'em dia' only for a connected computer at 100%", () => {
     expect(cell({})).toMatchObject({ kind: "ok", text: "Em dia" });
     expect(cell({ connected: false })).toMatchObject({ kind: "off", text: "Sem confirmação" });
     expect(cell({ completion: null })).toMatchObject({ kind: "unknown" });
-    expect(cell({ accepted: false })).toMatchObject({ kind: "wait", text: "Falta aceitar" });
+    expect(cell({ accepted: false, paused: false, stalled: false })).toMatchObject({ kind: "wait", text: "Falta aceitar" });
     expect(cell({ completion: 99.9 })).toMatchObject({ kind: "busy", text: "Recebendo 99%" });
+  });
+
+  it("says when the folder is paused there, or stuck", () => {
+    expect(cell({ paused: true }, { kind: "waitingForPeer" })).toMatchObject({ kind: "paused", text: "Pausada lá" });
+    expect(cell({ stalled: true, completion: 97.8 }, { kind: "waitingForPeer" })).toMatchObject({ kind: "wait", text: "Parou em 97%" });
+    const stuck = peerStatus({ deviceId: "A", name: "a", connected: true, completion: 97.8, accepted: true, paused: false, stalled: true }, undefined, () => "");
+    expect(stuck).toMatchObject({ title: "Parou em 97%", current: false });
+    expect(stuck.detail).toMatch(/disco cheio ou arquivo aberto/);
+  });
+
+  it("counts days without contact only for a computer already seen", () => {
+    const now = Date.parse("2026-12-10T12:00:00Z");
+    const d = (connected: boolean, lastSeen: string | null) => silentDays({ ...dev("A", "a", connected), lastSeen }, now);
+    expect(d(false, "2026-12-05T10:00:00Z")).toBe(5);
+    expect(d(true, "2026-12-05T10:00:00Z")).toBe(0);
+    expect(d(false, null)).toBe(0);
   });
 
   it("claims nothing for a paused folder or a computer that does not get it", () => {
@@ -149,7 +165,7 @@ describe("peerCell", () => {
 });
 
 describe("hereCell", () => {
-  const f = (over: Partial<FolderView>): FolderView => ({ id: "f", label: "F", path: "", health: { kind: "upToDate" }, needBytes: 0, globalBytes: 1000, lastSync: null, peers: [{ deviceId: "A", name: "a", connected: true, completion: 40, accepted: true }], ...over });
+  const f = (over: Partial<FolderView>): FolderView => ({ id: "f", label: "F", path: "", health: { kind: "upToDate" }, needBytes: 0, globalBytes: 1000, lastSync: null, peers: [{ deviceId: "A", name: "a", connected: true, completion: 40, accepted: true, paused: false, stalled: false }], ...over });
 
   it("is 'em dia' here while the other computer is offline", () => {
     expect(hereCell(f({ health: { kind: "waitingForPeer" } }))).toMatchObject({ kind: "ok", text: "Em dia" });

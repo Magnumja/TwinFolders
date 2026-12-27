@@ -55,6 +55,7 @@ describe("summary and mass-deletion alerts", () => {
     expect(nameOf("local", devices, "mac-ana")).toBe("mac-ana");
     expect(nameOf("NOTE2AA", devices, "mac-ana")).toBe("note-bruno");
     expect(nameOf("ZZZZZZZ", devices, "m")).toBe("ZZZZZZZ");
+    expect(nameOf("ZZZZZZZ", devices, "m", { ZZZZZZZ: "Bruno" })).toBe("Bruno (desconectado)");
   });
 
   it("flags a rapid run of deletions by one computer", () => {

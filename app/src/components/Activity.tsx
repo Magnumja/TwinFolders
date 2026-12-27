@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
 import type { ActivityEntry, AuditEntry, Overview, SecurityCheck } from "../types";
-import { PERIODS, collapseRuns, deletionBursts, filterActivity, groupByDay, nameOf, summarize, verb, whoName, type ActivityFilter } from "../lib/activity";
+import { PERIODS, collapseRuns, deletionBursts, filterActivity, groupByDay, nameOf, summarize, verb, whoName, type ActivityFilter, type Former } from "../lib/activity";
 import { relativeTime } from "../lib/format";
 import { motionTokens, springs } from "../lib/motion-tokens";
 import { useSafeMotion } from "../hooks/useSafeMotion";
@@ -24,8 +24,11 @@ function time(iso: string) {
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
 
+/** Opens "Recuperar arquivo…" at a deleted file. */
+export type Recover = (folderId: string, path: string) => void;
+
 /** Changes in the synced folders, here and on the other computers. */
-function FileActivity({ overview }: { overview: Overview }) {
+function FileActivity({ overview, onRecover }: { overview: Overview; onRecover?: Recover }) {
   const [list, setList] = useState<ActivityEntry[] | null>(null);
   const [f, setF] = useState<ActivityFilter>(() => savedFilter);
   const [mode, setMode] = useState(() => savedMode);
@@ -65,6 +68,13 @@ function FileActivity({ overview }: { overview: Overview }) {
     };
   }, [load]);
 
+  const [former, setFormer] = useState<Former>({});
+  useEffect(() => {
+    invoke<Former>("get_former_devices").then((f) => setFormer(f ?? {})).catch(() => undefined);
+  }, []);
+  // A folder no longer synced here has no history to look into.
+  const recover = onRecover && ((id: string) => (overview.folders.some((x) => x.id === id) ? onRecover : undefined));
+
   const shown = useMemo(() => (list ? filterActivity(list, f) : []), [list, f]);
   const groups = useMemo(() => groupByDay(shown.slice(0, 400)), [shown]);
   const runsOf = (items: ActivityEntry[]) => collapseRuns(items);
@@ -81,7 +91,7 @@ function FileActivity({ overview }: { overview: Overview }) {
         {alerts.length > 0 && (
           <motion.section key="alerts" className="alerts" aria-label="Alertas" layout initial={m.initial} animate={m.animate} exit={m.exit} transition={springs.snappy}>
             {alerts.slice(0, 4).map((a) => {
-              const name = nameOf(a.whoKey, overview.devices, me);
+              const name = nameOf(a.whoKey, overview.devices, me, former);
               const full = a.whoKey === "local" ? "local" : overview.devices.find((d) => d.id.startsWith(a.whoKey))?.id ?? a.whoKey;
               return (
                 <button key={`${a.whoKey}-${a.to}`} className="alert-row" onClick={() => setF({ ...f, who: full })}>
@@ -128,6 +138,8 @@ function FileActivity({ overview }: { overview: Overview }) {
             list={scoped}
             devices={overview.devices}
             myName={me}
+            former={former}
+            recoverIn={recover}
             scope={`${{ today: "hoje", week: "últimos 7 dias", month: "últimos 30 dias", all: "todo o registro" }[f.period]}, ${f.folder === "all" ? "todas as pastas" : `pasta ${overview.folders.find((x) => x.id === f.folder)?.label ?? ""}`}`}
             onPick={(key) => {
               const full = key === "local" ? "local" : overview.devices.find((d) => d.id.startsWith(key))?.id ?? key;
@@ -188,13 +200,16 @@ function FileActivity({ overview }: { overview: Overview }) {
                     {runsOf(g.items).map(({ entry: e, count, from }) => (
                       <motion.li key={`${e.time}|${e.folderId}|${e.path}|${e.by ?? ""}|${e.action}`} layout="position" initial={m.initial} animate={m.animate} transition={springs.snappy}>
                         <span className="activity-time sub">{time(e.time)}</span>
-                        <span className={e.by ? "who" : "who who-me"}>{whoName(e, overview.devices, me)}</span>
+                        <span className={e.by ? "who" : "who who-me"}>{whoName(e, overview.devices, me, former)}</span>
                         <span className={e.action === "deleted" ? "act deleted" : "act"}>{verb(e)}</span>
                         <span className="activity-path ellipsis" title={`${e.folderLabel}/${e.path}`}>
                           <span className="sub">{e.folderLabel} / </span>
                           {e.path}
                           {count > 1 && <span className="sub"> · {count} vezes desde {time(from)}</span>}
                         </span>
+                        {e.action === "deleted" && recover?.(e.folderId) && (
+                          <button className="inline-link activity-recover" onClick={() => onRecover?.(e.folderId, e.path)} aria-label={`Recuperar ${e.path}`}>Recuperar</button>
+                        )}
                       </motion.li>
                     ))}
                   </AnimatePresence>
@@ -238,7 +253,7 @@ function ActionLog() {
   );
 }
 
-export function ActivityView({ overview }: { overview: Overview }) {
+export function ActivityView({ overview, onRecover }: { overview: Overview; onRecover?: Recover }) {
   const [tab, setTab] = useState<"files" | "log">(() => savedTab);
   useEffect(() => {
     savedTab = tab;
@@ -264,7 +279,7 @@ export function ActivityView({ overview }: { overview: Overview }) {
       </header>
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={tab} className="view-stack" initial={m.initial} animate={m.animate} exit={m.exit} transition={{ duration: motionTokens.duration.fast }}>
-          {tab === "files" ? <FileActivity overview={overview} /> : <ActionLog />}
+          {tab === "files" ? <FileActivity overview={overview} onRecover={onRecover} /> : <ActionLog />}
         </motion.div>
       </AnimatePresence>
     </div>

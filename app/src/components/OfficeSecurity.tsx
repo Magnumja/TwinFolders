@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import type { SecurityCheck } from "../types";
 import { localProtection, type Protection } from "../lib/security";
 import { Mark, type MarkKind } from "./ui";

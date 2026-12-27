@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import { AnimatePresence, motion } from "motion/react";
 import type { FolderView, VersioningChoice, VersioningView } from "../types";
 import { describeChoice } from "../lib/conflicts";
@@ -91,7 +91,7 @@ export function VersioningEditor({ folder, onClose }: { folder: FolderView; onCl
   const custom = view !== null && view.choice === null;
 
   return (
-    <Modal title={`Versões — ${folder.label}`} onClose={onClose}>
+    <Modal title={`Histórico de versões de “${folder.label}”`} onClose={onClose}>
       <div className="form">
         <p className="muted small">
           Quando o outro computador altera ou apaga um arquivo, a versão anterior pode ser guardada na pasta oculta{" "}

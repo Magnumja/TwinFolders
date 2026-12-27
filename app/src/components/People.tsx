@@ -1,14 +1,18 @@
 "use client";
 import { useMemo } from "react";
 import type { ActivityEntry, DeviceView } from "../types";
-import { blocksSentence, digest, digestReport, digestSentence, fileWorkText, nameOf, verb, type PersonDigest } from "../lib/activity";
+import { blocksSentence, digest, digestReport, digestSentence, fileWorkText, nameOf, verb, type Former, type PersonDigest } from "../lib/activity";
 import { relativeTime } from "../lib/format";
+import type { Recover } from "./Activity";
 import { useToast } from "./Toasts";
 import { Empty, IconCopy, IconPulse } from "./ui";
 
 const HOUR = 3_600_000;
 /** Days shown in the lanes; the rest is one click away, in each change. */
 const MAX_DAYS = 5;
+
+/** The recover action for a folder; undefined when it is no longer synced here. */
+type RecoverIn = (folderId: string) => Recover | undefined;
 
 /** Hours shared by every lane: 7h–21h, stretched when someone worked earlier or later. */
 function hours(people: { d: PersonDigest }[]): { start: number; end: number } {
@@ -82,7 +86,7 @@ function online(key: string, devices: DeviceView[]): string {
   return d.lastSeen ? `Visto ${relativeTime(d.lastSeen)}` : "Nunca conectado";
 }
 
-function PersonWork({ d, name, devices, latest, onAll }: { d: PersonDigest; name: string; devices: DeviceView[]; latest?: ActivityEntry; onAll: () => void }) {
+function PersonWork({ d, name, devices, latest, recoverIn, onAll }: { d: PersonDigest; name: string; devices: DeviceView[]; latest?: ActivityEntry; recoverIn?: RecoverIn; onAll: () => void }) {
   const status = online(d.whoKey, devices);
   return (
     <article className="person-work" aria-label={name}>
@@ -104,6 +108,9 @@ function PersonWork({ d, name, devices, latest, onAll }: { d: PersonDigest; name
               <span className="grow">
                 <span className={f.deleted ? "ellipsis deleted-file" : "ellipsis"} title={`${f.folderLabel}/${f.path}`}>{f.path}</span>
                 <span className="sub ellipsis">{f.folderLabel}</span>
+                {f.deleted && recoverIn?.(f.folderId) && (
+                  <button className="inline-link" onClick={() => recoverIn(f.folderId)?.(f.folderId, f.path)} aria-label={`Recuperar ${f.path}`}>Recuperar</button>
+                )}
               </span>
               <span className={f.deleted ? "act deleted" : "act"}>{fileWorkText(f)}</span>
               <span className="sub activity-time" title={new Date(f.last).toLocaleString("pt-BR")}>{relativeTime(f.last)}</span>
@@ -121,7 +128,7 @@ function PersonWork({ d, name, devices, latest, onAll }: { d: PersonDigest; name
  * when they worked, side by side, then a sentence and the files touched most.
  * `list` is already filtered by period and folder, newest first.
  */
-export function PeopleDigest({ list, devices, myName, scope, onPick }: { list: ActivityEntry[]; devices: DeviceView[]; myName: string; scope: string; onPick: (whoKey: string) => void }) {
+export function PeopleDigest({ list, devices, myName, former, recoverIn, scope, onPick }: { list: ActivityEntry[]; devices: DeviceView[]; myName: string; former?: Former; recoverIn?: RecoverIn; scope: string; onPick: (whoKey: string) => void }) {
   const toast = useToast();
   const people = useMemo(() => {
     const keys = ["local", ...devices.map((d) => d.id.slice(0, 7))];
@@ -131,9 +138,9 @@ export function PeopleDigest({ list, devices, myName, scope, onPick }: { list: A
   // The team first (most recent first), this computer last; quiet ones in one line.
   const time = (p: (typeof people)[number]) => (p.d.last ? new Date(p.d.last).getTime() : 0);
   const busy = people.filter((p) => p.d.changes > 0).sort((a, b) => (a.key === "local" ? 1 : b.key === "local" ? -1 : time(b) - time(a)));
-  const quiet = people.filter((p) => p.d.changes === 0).map((p) => nameOf(p.key, devices, myName));
+  const quiet = people.filter((p) => p.d.changes === 0).map((p) => nameOf(p.key, devices, myName, former));
   const copy = async () => {
-    const text = digestReport([...busy, ...people.filter((p) => p.d.changes === 0)].map((p) => ({ name: nameOf(p.key, devices, myName), d: p.d })), scope);
+    const text = digestReport([...busy, ...people.filter((p) => p.d.changes === 0)].map((p) => ({ name: nameOf(p.key, devices, myName, former), d: p.d })), scope);
     try {
       await navigator.clipboard.writeText(text);
       toast("ok", "Resumo copiado. Cole num e-mail, mensagem ou documento.");
@@ -147,7 +154,7 @@ export function PeopleDigest({ list, devices, myName, scope, onPick }: { list: A
         <Empty icon={<IconPulse size={28} />} title="Ninguém mexeu em arquivos nesse período" text="Troque o período ou a pasta para ver mais." />
       ) : (
         <>
-          <WorkLanes people={busy.map((p) => ({ key: p.key, name: nameOf(p.key, devices, myName), d: p.d }))} />
+          <WorkLanes people={busy.map((p) => ({ key: p.key, name: nameOf(p.key, devices, myName, former), d: p.d }))} />
           <section aria-label="Em que trabalharam">
             <div className="section-head">
               <h2>Em que trabalharam</h2>
@@ -156,7 +163,7 @@ export function PeopleDigest({ list, devices, myName, scope, onPick }: { list: A
             </div>
             <div className="panel">
               {busy.map((p) => (
-                <PersonWork key={p.key} d={p.d} name={nameOf(p.key, devices, myName)} devices={devices} latest={p.latest} onAll={() => onPick(p.key)} />
+                <PersonWork key={p.key} d={p.d} name={nameOf(p.key, devices, myName, former)} devices={devices} latest={p.latest} recoverIn={recoverIn} onAll={() => onPick(p.key)} />
               ))}
             </div>
           </section>

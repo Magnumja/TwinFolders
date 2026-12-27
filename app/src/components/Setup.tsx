@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import type { SetupInfo } from "../types";
 import { Step } from "./Guide";
 import { useToast } from "./Toasts";

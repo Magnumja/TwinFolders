@@ -16,14 +16,17 @@ export interface ActivityFilter {
   query: string;
 }
 
+/** Short ID -> name of computers that were disconnected (get_former_devices). */
+export type Former = Record<string, string>;
+
 /** Name for a who-key ("local" or a short `by`). */
-export function nameOf(whoKey: string, devices: DeviceView[], myName: string): string {
+export function nameOf(whoKey: string, devices: DeviceView[], myName: string, former: Former = {}): string {
   if (whoKey === "local") return myName || "Este computador";
-  return devices.find((d) => d.id.startsWith(whoKey))?.name || whoKey;
+  return devices.find((d) => d.id.startsWith(whoKey))?.name || (former[whoKey] ? `${former[whoKey]} (desconectado)` : whoKey);
 }
 
-export function whoName(e: ActivityEntry, devices: DeviceView[], myName: string): string {
-  return nameOf(e.by ?? "local", devices, myName);
+export function whoName(e: ActivityEntry, devices: DeviceView[], myName: string, former?: Former): string {
+  return nameOf(e.by ?? "local", devices, myName, former);
 }
 
 /** Syncthing reports a new file as "modified" too, so both read as a change. */

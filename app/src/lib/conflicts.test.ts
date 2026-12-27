@@ -46,7 +46,7 @@ describe("describeChoice", () => {
 describe("totalConflicts", () => {
   it("sums across folders", () => {
     expect(totalConflicts([])).toBe(0);
-    const c = { conflictPath: "", originalPath: "", deviceShortId: "", when: "", conflictSize: 0, originalSize: null };
+    const c = { conflictPath: "", originalPath: "", deviceShortId: "", when: "", conflictModified: null, originalModified: null, conflictSize: 0, originalSize: null };
     expect(
       totalConflicts([
         { folderId: "a", label: "A", conflicts: [c, c], truncated: false },

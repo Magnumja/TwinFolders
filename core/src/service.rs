@@ -204,7 +204,9 @@ pub fn windows_quote_arg(arg: &str) -> String {
     out
 }
 
-/// Task Scheduler XML (schema 1.2). `user_id` is `DOMAIN\user`.
+/// Task Scheduler XML (schema 1.2). `user_id` is `DOMAIN\user`. The second
+/// trigger brings Syncthing back within 5 minutes if it is killed (a second
+/// instance is never started); RestartOnFailure only covers failed starts.
 /// No XML declaration: Register-ScheduledTask rejects a UTF-16 declaration
 /// on a string read as UTF-8.
 pub fn windows_task_xml(cfg: &ServiceConfig, user_id: &str) -> String {
@@ -224,6 +226,14 @@ pub fn windows_task_xml(cfg: &ServiceConfig, user_id: &str) -> String {
       <Enabled>true</Enabled>
       <UserId>{user}</UserId>
     </LogonTrigger>
+    <TimeTrigger>
+      <Repetition>
+        <Interval>PT5M</Interval>
+        <StopAtDurationEnd>false</StopAtDurationEnd>
+      </Repetition>
+      <StartBoundary>2020-01-01T00:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
   </Triggers>
   <Principals>
     <Principal id="Author">
@@ -640,7 +650,26 @@ pub fn parse_launchctl_print(out: &str) -> (bool, Option<u32>) {
 // ---------- Windows ----------
 
 fn ps_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    let mut out = String::from("'");
+    for c in s.chars() {
+        // PowerShell also ends a '...' string at any of the curly quotes.
+        if matches!(c, '\'' | '\u{2018}'..='\u{201B}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
+}
+
+/// Windows' canonical paths start with `\\\\?\\`, which Explorer and
+/// `powershell -File` do not always open.
+pub fn plain_path(path: &Path) -> String {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
 }
 
 fn powershell(script: &str) -> Result<String> {
@@ -659,6 +688,37 @@ fn powershell(script: &str) -> Result<String> {
 
 fn windows_user() -> io::Result<String> {
     Ok(format!("{}\\{}", env("USERDOMAIN")?, env("USERNAME")?))
+}
+
+/// PowerShell that asks Windows for an administrator and runs
+/// `protect-windows.ps1` for this account, in a window that stays open.
+pub fn protect_script(script: &Path, account: &str, app_config: &Path) -> String {
+    let args = [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        &plain_path(script),
+        "-AccountName",
+        account,
+        "-AppConfig",
+        &plain_path(app_config),
+        "-Pause",
+    ]
+    .map(windows_quote_arg)
+    .join(" ");
+    format!(
+        "$ErrorActionPreference = 'Stop'; Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -ArgumentList {}",
+        ps_quote(&args)
+    )
+}
+
+/// Opens the administrator prompt for [`protect_script`].
+pub fn protect(script: &Path, app_config: &Path) -> Result<()> {
+    if Os::current() != Some(Os::Windows) {
+        return Err(ServiceError::Unsupported);
+    }
+    powershell(&protect_script(script, &windows_user()?, app_config)).map(|_| ())
 }
 
 // ---------- dispatch ----------
@@ -780,6 +840,20 @@ mod tests {
             gui_port: 8385,
             listen_port: 22001,
         }
+    }
+
+    #[test]
+    fn protect_script_quotes_names_and_paths() {
+        let s = protect_script(
+            Path::new(r"\\?\C:\Program Files\TwinFolders\scripts\protect-windows.ps1"),
+            r"PC\Ana D'Ávila",
+            Path::new(r"C:\Users\ana\AppData\Roaming\x"),
+        );
+        assert!(s.contains("-Verb RunAs"));
+        assert_eq!(ps_quote("a’b\'"), "'a’’b\'\''");
+        assert_eq!(plain_path(Path::new(r"\\?\UNC\srv\x")), r"\\srv\x");
+        assert!(s.contains(r#""PC\Ana D''Ávila""#), "{s}");
+        assert!(s.contains(r#"-File "C:\Program Files\TwinFolders\scripts\protect-windows.ps1""#));
     }
 
     #[test]

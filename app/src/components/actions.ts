@@ -7,6 +7,9 @@ export interface Actions {
   add: () => void;
   ignores: (f: FolderView) => void;
   versions: (f: FolderView) => void;
+  /** "Recuperar arquivo…", already searching for `query` when given. */
+  recover: (folderId: string, query?: string) => void;
+  problem: (f: FolderView) => void;
   share: (f: FolderView) => void;
   go: (v: View) => void;
 }

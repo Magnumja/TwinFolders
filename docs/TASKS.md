@@ -110,6 +110,15 @@ Cenário: uma central (Mac da administradora) e vários PCs Windows do time; o u
 | ✅ 11.2b | Revisão de segurança automática: a faixa `100.64.0.0/10` do Tailscale também é usada por alguns provedores (CGNAT), então liberar só por endereço deixaria a rede do provedor chegar na porta. As regras de RDP **e** de SSH agora valem só na placa do Tailscale (`-InterfaceAlias`); sem Tailscale, o script para. `-Central <IP>` opcional aceita só a central | sintaxe no CI. Real 🖐 |
 | ✅ 11.3 | `docs/implantacao-escritorio.md`: antes de ir (edições do Windows, conta Tailscale, pastas, aviso ao time), central, cada PC, fechar a rede, conferir na frente da cliente, voltar atrás; modelo de aviso ao time (LGPD) com o que é e o que não é visto | revisão. Implantação real 🖐 |
 
+## Fatia 12 — Proteção no PC do funcionário (Windows)
+| # | Tarefa | Evidência |
+|---|---|---|
+| 🖐 12.1 | `scripts/protect-windows.ps1`: senha e central em `C:\ProgramData\TwinFolders` (só administradores escrevem), Syncthing em `Program Files\TwinFolders\bin` com assinatura digital conferida, regra de firewall só para redes privadas, tarefa recriada na conta do funcionário que ele não muda e que volta em até 5 min; erro desfaz tudo; `-Undo` | escrito no Mac, sem PowerShell: falta passar no CI (sintaxe e execução no Windows) e num PC real com conta padrão |
+| 🖐 12.2 | CI no Windows: roda o script de verdade depois do teste do serviço (recusa sem instalação por máquina, pasta plantada em ProgramData, permissões do arquivo, da tarefa e da pasta dela, Syncthing respondendo pelo novo caminho, segunda execução, `-Undo`) | YAML conferido; aguardando a primeira execução |
+| ✅ 12.3 | Os quatro scripts vão dentro do app (`bundle.resources`, em `scripts/`) | `cargo build` no Mac copia os quatro para `target/debug/scripts`. Dentro do `.msi` 🖐 |
+| ✅ 12.4 | Instaladores: o `.msi` é por máquina (exige administrador para instalar e remover) e é o dos escritórios; o `-setup.exe` continua por usuário, para uso pessoal. O script recusa a instalação por usuário | `release.yml`, `docs/release.md`, README |
+| ✅ 12.5 | Guia do escritório: conta padrão, senha antes do convite, proteger, conferir como o funcionário, limites, senha esquecida; aviso LGPD diz que as configurações são bloqueadas pela empresa | revisão. Seguir o guia num PC real 🖐 |
+
 ## Paralelismo previsto
 - 0.2 e 1.2/1.3/1.4 em agentes paralelos (lógica pura, independentes).
 - 3.1 e 3.2 em paralelo (SOs diferentes).

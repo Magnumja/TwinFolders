@@ -9,7 +9,7 @@ describe("describeHealth", () => {
     expect(describeHealth({ kind: "waitingForPeer" })).toEqual({ label: "Aguardando outro computador", tone: "wait" });
     expect(describeHealth({ kind: "scanning" })).toEqual({ label: "Verificando arquivos", tone: "busy" });
     expect(describeHealth({ kind: "paused" })).toEqual({ label: "Pausado", tone: "muted" });
-    expect(describeHealth({ kind: "error", message: "sem espaço" })).toEqual({ label: "Erro", tone: "error", detail: "sem espaço" });
+    expect(describeHealth({ kind: "error", message: "no space left", files: 0 })).toEqual({ label: "Erro", tone: "error", detail: "O disco está cheio" });
   });
 });
 

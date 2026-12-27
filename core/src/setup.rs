@@ -30,10 +30,16 @@ fn local_app_data(rel: &str) -> Vec<PathBuf> {
 /// The Syncthing binary: PATH, Homebrew (Apple Silicon and Intel), winget.
 pub fn find_syncthing() -> Option<PathBuf> {
     if cfg!(windows) {
-        locate(
-            "syncthing.exe",
-            &local_app_data("Microsoft\\WinGet\\Links\\syncthing.exe"),
-        )
+        // The copy protected by an administrator is the one its task runs.
+        crate::machine::program_files()
+            .map(|p| p.join("TwinFolders\\bin\\syncthing.exe"))
+            .filter(|p| p.is_file())
+            .or_else(|| {
+                locate(
+                    "syncthing.exe",
+                    &local_app_data("Microsoft\\WinGet\\Links\\syncthing.exe"),
+                )
+            })
     } else {
         locate(
             "syncthing",

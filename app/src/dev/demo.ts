@@ -3,9 +3,10 @@
 // import.meta.env.DEV is true AND the URL has ?demo=, so production builds
 // never include it. Names and files are fictional.
 //
-//   ?demo=personal|hub|member  &state=ok|syncing|waiting|paused|offline|error|conflict|pending|empty|joining|first (no computers yet)|first-request (no computers, one request arriving)|unknown (no answer about a folder)|not-accepted (folder not accepted yet)|setup (Syncthing missing)|down (Syncthing not answering)|arriving (a folder finishes arriving after ~6 s)
+//   ?demo=personal|hub|member  &state=ok|syncing|waiting|paused|offline|error (some files failed)|stopped (whole folder)|conflict|pending|empty|joining|first (no computers yet)|first-request (no computers, one request arriving)|unknown (no answer about a folder)|not-accepted (folder not accepted yet)|setup (Syncthing missing)|down (Syncthing not answering)|silent (no contact for days)|stalled (stuck on one computer, paused on another)|recovered (nothing kept in the history)|arriving (a folder finishes arriving after ~6 s)
+//   &lock=on|off: the owner's password. A member starts locked (password: demo1234), a central starts without one.
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { ActivityEntry, FolderConflicts, FolderView, Overview, Role } from "../types";
+import type { ActivityEntry, FolderConflicts, FolderView, LockView, Overview, Role } from "../types";
 
 const id = (p: string) => `${p}-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG`;
 
@@ -32,10 +33,10 @@ export function installDemo(search: string) {
   const devices = (state === "first" || state === "first-request" ? [] : peers).map((x, i) => ({
     id: id(x.p),
     name: x.name,
-    connected: !offline && !(role === "hub" && i === 2),
+    connected: !offline && !(role === "hub" && i === 2) && !(state === "silent" && i === peers.length - 1),
     paused: false,
     address: `tcp://100.101.2.${10 + i}:22000`,
-    lastSeen: state === "joining" ? null : ago(offline ? 95 : i === 2 ? 240 : 1),
+    lastSeen: state === "joining" ? null : state === "silent" && i === peers.length - 1 ? ago(5 * 1440 + 30) : ago(offline ? 95 : i === 2 ? 240 : 1),
     inRate: state === "syncing" && i === 0 ? 420_000 : 0,
     outRate: state === "syncing" && i === 0 ? 38_000 : 0,
   }));
@@ -48,6 +49,7 @@ export function installDemo(search: string) {
     waiting: ["waitingForPeer", "upToDate", "upToDate"],
     paused: ["paused", "paused", "paused"],
     error: ["error", "upToDate", "upToDate"],
+    stopped: ["upToDate", "stopped", "upToDate"],
     offline: ["waitingForPeer", "waitingForPeer", "upToDate"],
     empty: [],
     joining: [],
@@ -59,7 +61,7 @@ export function installDemo(search: string) {
   const notAccepted = (folder: number, peer: number) => state === "not-accepted" && folder === 1 && peer === 0;
   const labels = q.has("long") ? ["Clientes com processos em andamento no tribunal regional", "Contratos 2026", "Financeiro"] : ["Clientes", "Contratos 2026", "Financeiro"];
   const health = (k: string): FolderView["health"] =>
-    k === "syncing" ? { kind: "syncing", percent: 62.4 } : k === "error" ? { kind: "error", message: "Sem permissão para gravar na pasta Contratos 2026." } : ({ kind: k } as FolderView["health"]);
+    k === "syncing" ? { kind: "syncing", percent: 62.4 } : k === "error" ? { kind: "error", message: "", files: 3 } : k === "stopped" ? { kind: "error", message: "folder marker missing (this indicates potential data loss, search docs/forum to get information about how to proceed)", files: 0 } : ({ kind: k } as FolderView["health"]);
   const folders: FolderView[] = (kinds[state] ?? kinds.ok).map((k, i) => ({
     id: `f${i}`,
     label: labels[i],
@@ -67,9 +69,12 @@ export function installDemo(search: string) {
     health: health(k),
     needBytes: k === "syncing" ? 9.1e8 : 0,
     globalBytes: [2.4e9, 8.6e8, 1.2e8][i],
-    peers: devices.slice(0, role === "hub" ? 3 : 1).map((d, j) => ({ deviceId: d.id, name: d.name, connected: d.connected, completion: unknownPeer(i, j) || notAccepted(i, j) ? null : k === "syncing" ? 62 : d.connected ? 100 : 80, accepted: !notAccepted(i, j) })),
+    peers: devices.slice(0, role === "hub" ? 3 : 1).map((d, j) => ({ deviceId: d.id, name: d.name, connected: d.connected, paused: state === "stalled" && i === 1 && j === 1, stalled: state === "stalled" && i === 0 && j === 0, completion: state === "stalled" && i === 0 && j === 0 ? 97.4 : unknownPeer(i, j) || notAccepted(i, j) ? null : k === "syncing" ? 62 : d.connected ? 100 : 80, accepted: !notAccepted(i, j) })),
     lastSync: ago(3 + i * 20),
   }));
+
+  // What the core says when this side is complete: waiting while any computer with the folder is out of reach or stuck.
+  for (const f of folders) if (f.health.kind === "upToDate" && f.peers.some((p) => !p.connected || p.paused || p.stalled)) f.health = { kind: "waitingForPeer" };
 
   const overview: Overview = {
     myId: id(role === "member" ? "NOTEBRU" : "MACANA0"),
@@ -88,7 +93,7 @@ export function installDemo(search: string) {
             label: "Contratos 2026",
             truncated: false,
             conflicts: [
-              { conflictPath: "Contrato Silva.sync-conflict-20261201-101500-WINCASA.docx", originalPath: "Contrato Silva.docx", deviceShortId: peers[0].p, when: ago(30), conflictSize: 48_213, originalSize: 47_002 },
+              { conflictPath: `Contrato Silva.sync-conflict-20261201-101500-${peers[0].p}.docx`, originalPath: "Contrato Silva.docx", deviceShortId: peers[0].p, when: "2026-12-01 10:15:00", conflictModified: Math.floor(now / 1000) - 5400, originalModified: Math.floor(now / 1000) - 2400, conflictSize: 48_213, originalSize: 47_002 },
             ],
           },
         ]
@@ -100,6 +105,8 @@ export function installDemo(search: string) {
     { time: ago(55), folderId: "f2", folderLabel: "Financeiro", path: "Recibos/novembro.xlsx", action: "modified", kind: "file", by: peers[peers.length - 1].p },
     { time: ago(130), folderId: "f0", folderLabel: "Clientes", path: "Rascunhos/antigo.docx", action: "deleted", kind: "file", by: peers[0].p },
   ];
+  // Someone who left: only the name kept from when the computer was disconnected.
+  if (role === "hub") activity.push({ time: ago(3000), folderId: "f1", folderLabel: "Contratos 2026", path: "Contrato Lima.docx", action: "modified", kind: "file", by: "NOTEFAB" });
   // Central: a made-up working day for two team computers (today and yesterday, never in the future).
   if (role === "hub") {
     const at = (daysBack: number, hhmm: string) => {
@@ -137,9 +144,56 @@ export function installDemo(search: string) {
     activity.splice(0, activity.length, ...[...activity, ...extra].sort((a, b) => b.time.localeCompare(a.time)));
   }
 
+  let password = (role === "member" && q.get("lock") !== "off") || (role === "hub" && q.get("lock") === "on") ? "demo1234" : null;
+  let unlockedUntil: number | null = null;
+  let byAdmin = false;
+  let autostart = true;
+  const lockView = (): LockView => {
+    if (unlockedUntil !== null && unlockedUntil * 1000 <= Date.now()) unlockedUntil = null;
+    const guarded = role === "member" && password !== null;
+    return { hasPassword: password !== null, locked: guarded && unlockedUntil === null, unlockedUntil: guarded ? unlockedUntil : null, byAdmin, canProtect: guarded && !byAdmin };
+  };
+  const PROTECTED = ["set_role", "remove_folder", "share_folder", "set_folder_peers", "set_versioning", "set_ignores", "add_device", "approve_device", "remove_device", "rename_device", "join_with_invite"];
+
+  const savedAt = (min: number, path: string, size: number, deleted: boolean) => ({ path, versionTime: ago(min), modTime: ago(min + 600), size, deleted });
+  let versions = [
+    savedAt(130, "Rascunhos/antigo.docx", 31_200, true),
+    savedAt(1500, "Silva/Petição inicial.docx", 48_900, false),
+    savedAt(2900, "Silva/Petição inicial.docx", 47_100, false),
+    savedAt(4400, "Souza/Notificação extrajudicial.docx", 22_400, true),
+    ...Array.from({ length: 130 }, (_, i) => savedAt(6000 + i * 7, `Digitalizações/Página ${i + 1}.pdf`, 180_000 + i, true)),
+  ];
+
   mockIPC(
     (cmd, args) => {
+      const a = (args ?? {}) as { paused?: boolean; on?: boolean; password?: string | null; current?: string | null };
+      const stops = PROTECTED.includes(cmd) || (cmd === "set_folder_paused" && a.paused) || (cmd === "set_autostart" && !a.on);
+      if (stops && lockView().locked) throw "[bloqueado] Este computador é protegido pela central.";
       switch (cmd) {
+        case "get_lock":
+          return lockView();
+        case "unlock":
+          if (password !== null && a.password !== password) throw "Senha errada. Confira e tente de novo.";
+          if (password !== null) unlockedUntil = Math.floor(Date.now() / 1000) + 600;
+          return lockView();
+        case "relock":
+          unlockedUntil = null;
+          return lockView();
+        case "set_owner_password":
+          if (role === "member") throw "a senha deste computador vem da central: cole aqui um convite novo";
+          if (password !== null && a.current !== password) throw "A senha atual está errada.";
+          password = a.password ?? null;
+          return lockView();
+        case "protect_computer":
+          setTimeout(() => (byAdmin = true), 4000);
+          return null;
+        case "get_autostart":
+          return autostart;
+        case "set_autostart":
+          autostart = !!a.on;
+          return null;
+        case "read_invite":
+          return { hubId: id("MACCENT"), hubName: "MacBook da Central", expires: Math.floor(now / 1000) + 86_400, protected: true };
         case "get_overview": {
           if (state === "setup") return { status: "notInstalled", message: "" };
           if (state === "down") return { status: "notRunning", message: "O serviço não respondeu." };
@@ -154,15 +208,50 @@ export function installDemo(search: string) {
           return { user: "ana", os: role === "member" ? "windows" : "macos", version: "0.1.0" };
         case "get_workspace":
           return role === "member" && devices[0] ? { role, hubId: devices[0].id, hubName: "MacBook da Central", ...(state === "joining" ? { joining: { code: "K7Q2-M9XD", originalName: "Notebook-Bruno" } } : {}) } : { role };
+        case "get_folder_errors":
+          return [
+            { path: "Silva/Procuração.docx", error: "syncing: rename: The process cannot access the file because it is being used by another process." },
+            { path: "Souza/2024", error: "syncing: delete dir: directory has been deleted on a remote device but contains ignored files (see ignore documentation for (?d) prefix)" },
+            { path: "Silva/Petição inicial.docx", error: "syncing: finishing: unexpected checksum" },
+          ];
+        case "get_versioning":
+          return { choice: { kind: "staggered", days: 30 } };
+        case "retry_folder":
+        case "set_folder_paused": {
+          const f = folders.find((x) => x.id === (args as { folderId?: string } | undefined)?.folderId);
+          if (f) f.health = (args as { paused?: boolean }).paused ? { kind: "paused" } : { kind: "upToDate" };
+          return null;
+        }
         case "list_conflicts":
           return conflicts;
         case "resolve_conflict": {
           conflicts = [];
           const res = (args as { resolution?: string } | undefined)?.resolution;
-          return { archived: res === "keepBoth" ? [] : ["Contrato Silva~20261201-101500.docx"], renamedTo: res === "keepBoth" ? ["Contrato Silva (conflito 2026-12-01 10-15).docx"] : [] };
+          return { archived: res === "keepBoth" ? [] : ["Contrato Silva~20261201-101500.docx"], renamedTo: res === "keepBoth" ? ["Contrato Silva (outra versão 2026-12-01 10.15.00).docx"] : [] };
         }
         case "get_activity":
           return activity;
+        case "get_former_devices":
+          return { NOTEFAB: "Fábio" };
+        case "list_versions":
+          return state === "recovered" ? { items: [], total: 0 } : { items: versions, total: versions.length };
+        case "restore_version": {
+          const { path } = args as { path: string };
+          versions = versions.map((v) => (v.path === path ? { ...v, deleted: false } : v));
+          return null;
+        }
+        case "refuse_device":
+          overview.pendingDevices = [];
+          return null;
+        // Choosing a place in the browser: always "Documentos", where the folder already exists.
+        case "plugin:dialog|open":
+          return "/Users/ana/Documentos";
+        case "accept_folder": {
+          const f = args as { label: string; path: string; useExisting: boolean };
+          if (!f.useExisting) throw `[existe] Já existe uma pasta com arquivos em ${f.path}/${f.label}. Eles seriam enviados aos outros computadores. Escolha outro local.`;
+          overview.pendingFolders = [];
+          return `${f.path}/${f.label}`;
+        }
         case "get_audit":
           return [{ at: Math.floor(now / 1000) - 3600, action: "Computador aprovado", detail: "Notebook-Carla" }];
         case "get_security":
@@ -199,8 +288,6 @@ export function installDemo(search: string) {
         }
         case "get_setup":
           return { os: "macos", syncthing: "/opt/homebrew/bin/syncthing", packageManager: "brew", installCommand: null, tailscaleProblem: null };
-        case "plugin:autostart|is_enabled":
-          return false;
         default:
           return null;
       }

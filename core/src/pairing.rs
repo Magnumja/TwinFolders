@@ -32,6 +32,10 @@ pub enum Error {
     AlreadyExists(String),
     /// Sharing needs at least one other computer.
     NoPeers,
+    /// The place overlaps a folder that is already synced (its label).
+    Overlaps(String),
+    /// Accepting would mix the offer with files already there.
+    NotEmpty(String),
     /// Not a paired computer (or this computer itself, or listed twice).
     UnknownPeer(String),
 }
@@ -40,9 +44,17 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Client(e) => write!(f, "{e}"),
-            Error::Io(e) => write!(f, "file system error: {e}"),
-            Error::InvalidPath(p) => write!(f, "invalid folder path: {p}"),
-            Error::AlreadyExists(id) => write!(f, "folder {id:?} already exists"),
+            Error::Io(e) => write!(f, "não foi possível gravar nesse local: {e}"),
+            Error::InvalidPath(p) => write!(f, "local de pasta inválido: {p}"),
+            Error::AlreadyExists(id) => write!(f, "esta pasta já está neste computador ({id})"),
+            Error::Overlaps(l) => write!(
+                f,
+                "esse local fica dentro (ou em volta) da pasta \"{l}\", que já é sincronizada; escolha outro"
+            ),
+            Error::NotEmpty(p) => write!(
+                f,
+                "[existe] Já existe uma pasta com arquivos em {p}. Eles seriam enviados aos outros computadores. Escolha outro local."
+            ),
             Error::NoPeers => write!(f, "escolha pelo menos um computador para compartilhar"),
             Error::UnknownPeer(id) => write!(f, "computador não pareado: {id}"),
         }
@@ -78,9 +90,11 @@ fn fold_accent(c: char) -> char {
     }
 }
 
-/// Stable, human-readable folder ID from a label, unique among `existing`.
-/// e.g. "Documentos Pessoais" -> "twin-documentos-pessoais".
-pub fn folder_id_for(label: &str, existing: &[String]) -> String {
+/// Human-readable folder ID from a label with a random suffix, e.g.
+/// "Documentos Pessoais" -> "twin-documentos-pessoais-k7q2x9". Syncthing
+/// links folders with the same ID on two computers at once, so two people's
+/// unrelated "Documentos" must never get the same one.
+pub fn folder_id_for(label: &str) -> String {
     let mut slug = String::new();
     for c in label.to_lowercase().chars().map(fold_accent) {
         if c.is_ascii_alphanumeric() {
@@ -89,19 +103,13 @@ pub fn folder_id_for(label: &str, existing: &[String]) -> String {
             slug.push('-');
         }
     }
-    let mut slug: String = slug.trim_end_matches('-').chars().take(MAX_SLUG).collect();
-    slug = slug.trim_end_matches('-').to_string();
-    if slug.is_empty() {
-        slug = "pasta".into();
-    }
-    let base = format!("{ID_PREFIX}{slug}");
-    if !existing.contains(&base) {
-        return base;
-    }
-    (2..)
-        .map(|n| format!("{base}-{n}"))
-        .find(|id| !existing.contains(id))
-        .expect("infinite iterator")
+    let slug: String = slug.chars().take(MAX_SLUG).collect();
+    let slug = match slug.trim_end_matches('-') {
+        "" => "pasta",
+        s => s,
+    };
+    let suffix = crate::invite::new_key()[..8].to_lowercase();
+    format!("{ID_PREFIX}{slug}-{suffix}")
 }
 
 /// Adds a pending device after the user approved it. `address` is the
@@ -135,7 +143,7 @@ pub fn approve_device(
 pub fn prepare_folder_dir(path: &Path, extra: &[&str]) -> Result<()> {
     if !path.is_absolute() {
         return Err(Error::InvalidPath(format!(
-            "{} is not absolute",
+            "{} não é um caminho completo",
             path.display()
         )));
     }
@@ -173,7 +181,7 @@ pub fn prepare_folder_dir(path: &Path, extra: &[&str]) -> Result<()> {
 
 fn path_str(path: &Path) -> Result<&str> {
     path.to_str()
-        .ok_or_else(|| Error::InvalidPath(format!("{} is not valid UTF-8", path.display())))
+        .ok_or_else(|| Error::InvalidPath(format!("{} tem caracteres inválidos", path.display())))
 }
 
 /// Validates the ID and refuses IDs that already exist, so a retry or a
@@ -186,13 +194,121 @@ fn ensure_new_folder(c: &SyncthingClient, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// `a` and `b` are the same folder, or one is inside the other. Compared by
+/// real path when possible (links, letter case), ignoring case as Windows
+/// and macOS do.
+fn overlaps(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| -> Vec<String> {
+        // Resolve the deepest part that exists: the folder may be new.
+        let mut rest = Vec::new();
+        let mut cur = p;
+        let base = loop {
+            if let Ok(c) = fs::canonicalize(cur) {
+                break c;
+            }
+            match (cur.parent(), cur.file_name()) {
+                (Some(up), Some(n)) => {
+                    rest.push(n.to_os_string());
+                    cur = up;
+                }
+                _ => break cur.to_path_buf(),
+            }
+        };
+        base.join(rest.iter().rev().collect::<std::path::PathBuf>())
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
+    };
+    let (a, b) = (norm(a), norm(b));
+    a.iter().zip(&b).all(|(x, y)| x == y)
+}
+
+/// Two synced folders must not contain each other: files would go to
+/// computers that should not have them, or loop.
+fn ensure_no_overlap(c: &SyncthingClient, path: &Path) -> Result<()> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    for f in c.folders()? {
+        let other = match (f.path.strip_prefix('~'), &home) {
+            (Some(rest), Some(h)) => Path::new(h).join(rest.trim_start_matches(['/', '\\'])),
+            _ => Path::new(&f.path).to_path_buf(),
+        };
+        if overlaps(path, &other) {
+            return Err(Error::Overlaps(if f.label.is_empty() {
+                f.id
+            } else {
+                f.label
+            }));
+        }
+    }
+    Ok(())
+}
+
+/// A folder name valid on Windows and macOS from a label.
+pub fn dir_name_for(label: &str) -> String {
+    let s: String = label
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .take(80)
+        .collect();
+    // Windows drops dots and spaces at the end of a name.
+    let s = s.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let stem = s.split('.').next().unwrap_or("").to_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.ends_with(|c: char| c.is_ascii_digit()));
+    match s {
+        "" => "Pasta".into(),
+        s if reserved => format!("{s}-"),
+        s => s.into(),
+    }
+}
+
+/// Where an accepted folder goes when the person picks `place`: a folder of
+/// its own inside it, never `place` itself with whatever is there (someone
+/// picking "Documentos" must not send all of it to the office). Picking a
+/// folder that already has the right name means that one.
+pub fn accept_dir(place: &Path, label: &str) -> std::path::PathBuf {
+    let name = dir_name_for(label);
+    match place.file_name() {
+        Some(n) if n.to_string_lossy().to_lowercase() == name.to_lowercase() => place.into(),
+        _ => place.join(name),
+    }
+}
+
+/// Anything besides system leftovers and an old `.stignore`.
+fn has_files(dir: &Path) -> io::Result<bool> {
+    let entries = match fs::read_dir(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        r => r?,
+    };
+    for e in entries {
+        let n = e?.file_name();
+        if !matches!(
+            n.to_string_lossy().as_ref(),
+            ".stignore" | ".stfolder" | ".DS_Store" | "desktop.ini" | "Thumbs.db"
+        ) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub struct ShareRequest<'a> {
     pub id: &'a str,
     pub label: &'a str,
     pub path: &'a Path,
     pub local_id: &'a str,
-    /// Computers to share with (at least one, all already paired).
+    /// Computers to share with, all already paired.
     pub peer_ids: &'a [&'a str],
+    /// The central may add a folder first and offer it by invite later.
+    pub allow_no_peers: bool,
     pub extra_ignores: &'a [&'a str],
 }
 
@@ -215,8 +331,11 @@ fn check_peers(c: &SyncthingClient, local_id: &str, peer_ids: &[&str]) -> Result
 /// versioned). Each of them gets an offer to accept.
 pub fn share_folder(c: &SyncthingClient, r: &ShareRequest<'_>) -> Result<Folder> {
     let path = path_str(r.path)?;
-    check_peers(c, r.local_id, r.peer_ids)?;
+    if !(r.allow_no_peers && r.peer_ids.is_empty()) {
+        check_peers(c, r.local_id, r.peer_ids)?;
+    }
     ensure_new_folder(c, r.id)?;
+    ensure_no_overlap(c, r.path)?;
     prepare_folder_dir(r.path, r.extra_ignores)?;
     let mut ids = vec![r.local_id];
     ids.extend_from_slice(r.peer_ids);
@@ -307,14 +426,21 @@ pub fn remove_device(c: &SyncthingClient, device_id: &str) -> Result<()> {
 }
 
 /// Accepts a folder the peer offered, storing it at `path` on this machine.
+/// A folder that already has files is refused unless `use_existing`: they
+/// would be merged and sent to everyone who has the folder.
 pub fn accept_folder(
     c: &SyncthingClient,
     offer: &PendingFolder,
     local_id: &str,
     path: &Path,
+    use_existing: bool,
 ) -> Result<Folder> {
     let path_s = path_str(path)?;
     ensure_new_folder(c, &offer.folder_id)?;
+    ensure_no_overlap(c, path)?;
+    if !use_existing && has_files(path)? {
+        return Err(Error::NotEmpty(path.display().to_string()));
+    }
     prepare_folder_dir(path, &[])?;
     let label = if offer.label.is_empty() {
         &offer.folder_id
@@ -352,34 +478,19 @@ mod tests {
     }
 
     #[test]
-    fn id_from_label_folds_accents_and_spaces() {
-        assert_eq!(
-            folder_id_for("Documentos Pessoais", &[]),
-            "twin-documentos-pessoais"
-        );
-        assert_eq!(
-            folder_id_for("  Música & Vídeos!! ", &[]),
-            "twin-musica-videos"
-        );
-        assert_eq!(folder_id_for("Ação/2026", &[]), "twin-acao-2026");
-    }
-
-    #[test]
-    fn id_falls_back_when_label_has_no_ascii() {
-        assert_eq!(folder_id_for("日本", &[]), "twin-pasta");
-        assert_eq!(folder_id_for("", &[]), "twin-pasta");
-    }
-
-    #[test]
-    fn id_is_unique_among_existing() {
-        let existing = vec!["twin-docs".to_string(), "twin-docs-2".to_string()];
-        assert_eq!(folder_id_for("Docs", &existing), "twin-docs-3");
-    }
-
-    #[test]
-    fn id_is_length_limited() {
-        let id = folder_id_for(&"a".repeat(200), &[]);
-        assert_eq!(id.len(), ID_PREFIX.len() + MAX_SLUG);
+    fn ids_are_readable_bounded_and_never_repeat() {
+        for (label, want) in [
+            ("Documentos Pessoais", "twin-documentos-pessoais-"),
+            ("  Música & Vídeos!! ", "twin-musica-videos-"),
+            ("日本", "twin-pasta-"),
+            ("", "twin-pasta-"),
+        ] {
+            let id = folder_id_for(label);
+            assert!(id.starts_with(want) && id.len() == want.len() + 8, "{id}");
+            client::validate_folder_id(&id).unwrap();
+            assert_ne!(id, folder_id_for(label));
+        }
+        client::validate_folder_id(&folder_id_for(&"a".repeat(200))).unwrap();
     }
 
     #[test]
@@ -407,6 +518,42 @@ mod tests {
         assert!(stignore::parse(&once).contains(&"*.bak".to_string()));
         prepare_folder_dir(&d, &["*.bak"]).unwrap();
         assert_eq!(fs::read_to_string(d.join(".stignore")).unwrap(), once);
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn accepted_folders_get_their_own_place() {
+        let docs = Path::new("/home/ana/Documentos");
+        assert_eq!(accept_dir(docs, "Contratos"), docs.join("Contratos"));
+        assert_eq!(
+            accept_dir(&docs.join("contratos"), "Contratos"),
+            docs.join("contratos")
+        );
+        assert_eq!(accept_dir(docs, "../a/b"), docs.join("-a-b"));
+        for (label, want) in [
+            ("", "Pasta"),
+            ("..", "Pasta"),
+            ("NUL", "NUL-"),
+            ("com1.txt", "com1.txt-"),
+            ("A: B?", "A- B-"),
+            ("fim. ", "fim"),
+            ("a . .", "a"),
+        ] {
+            assert_eq!(dir_name_for(label), want, "{label}");
+        }
+    }
+
+    #[test]
+    fn overlap_and_leftovers() {
+        let d = tmp("overlap");
+        fs::create_dir_all(d.join("a/b")).unwrap();
+        assert!(overlaps(&d.join("a"), &d.join("a/b")));
+        assert!(overlaps(&d.join("A/B/new"), &d.join("a")));
+        assert!(!overlaps(&d.join("a"), &d.join("ab")));
+        fs::write(d.join("a/b/.stignore"), "x").unwrap();
+        assert!(!has_files(&d.join("a/b")).unwrap() && !has_files(&d.join("none")).unwrap());
+        fs::write(d.join("a/b/x.txt"), "x").unwrap();
+        assert!(has_files(&d.join("a/b")).unwrap());
         fs::remove_dir_all(d).unwrap();
     }
 

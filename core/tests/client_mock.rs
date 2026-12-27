@@ -365,7 +365,7 @@ fn accepting_an_offer_never_overwrites_an_existing_folder() {
         time: String::new(),
     };
     let dir = std::env::temp_dir().join("twinfolders-unit-accept-existing");
-    let r = pairing::accept_folder(&client(&s), &offer, "ME", &dir);
+    let r = pairing::accept_folder(&client(&s), &offer, "ME", &dir, false);
     assert!(matches!(r, Err(pairing::Error::AlreadyExists(_))), "{r:?}");
     put.assert();
     let _ = std::fs::remove_dir_all(dir);
@@ -471,7 +471,7 @@ mod add_peer {
         let post = s
             .mock("POST", "/rest/config/devices")
             .match_body(Matcher::PartialJsonString(format!(
-                r#"{{"deviceID":"{OTHER}","name":"Windows PC","addresses":["tcp://windows-pc:22001"],"autoAcceptFolders":false}}"#
+                r#"{{"deviceID":"{OTHER}","name":"Windows PC","addresses":["tcp://windows-pc:22001","dynamic"],"autoAcceptFolders":false}}"#
             )))
             .create();
         let id = peer::add_peer(

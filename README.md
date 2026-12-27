@@ -25,7 +25,7 @@ Faça nos **dois computadores** (no Mac e no Windows) e depois siga [Como usar](
 
 ### Jeito fácil: instalador
 
-1. Baixe o instalador na página [Releases](https://github.com/Magnumja/TwinFolders/releases): `.dmg` no Mac, `.msi` ou `-setup.exe` no Windows. (Se ainda não houver versão publicada, use o jeito “compilar” abaixo.)
+1. Baixe o instalador na página [Releases](https://github.com/Magnumja/TwinFolders/releases): `.dmg` no Mac, `.msi` ou `-setup.exe` no Windows (nos computadores de um escritório, sempre o `.msi`). (Se ainda não houver versão publicada, use o jeito “compilar” abaixo.)
 2. **Mac:** abra o `.dmg` e arraste o TwinFolders para **Aplicativos**. Enquanto o app não for assinado pela Apple, na primeira vez clique nele com o **botão direito → Abrir → Abrir**.
    **Windows:** execute o instalador. Se o SmartScreen avisar, clique em **Mais informações → Executar assim mesmo**.
 3. Abra o TwinFolders. A tela **“Vamos preparar este computador”** faz o resto em dois cliques:
@@ -99,7 +99,7 @@ Primeiro desligue o serviço em segundo plano; suas pastas e arquivos **não** s
   launchctl bootout gui/$(id -u)/dev.twinfolders.syncthing; rm -f ~/Library/LaunchAgents/dev.twinfolders.syncthing.plist
   ```
   Depois arraste o TwinFolders de Aplicativos para o Lixo.
-- **Windows** (PowerShell):
+- **Windows** (PowerShell; num PC de escritório protegido, rode antes `protect-windows.ps1 -Undo` como administrador):
   ```powershell
   Unregister-ScheduledTask -TaskPath '\TwinFolders\' -TaskName Syncthing -Confirm:$false
   ```
@@ -138,6 +138,8 @@ O TwinFolders também funciona com mais de dois computadores. Por exemplo, o Mac
 6. Em **Preferências → Segurança deste computador**, confira o disco criptografado (FileVault/BitLocker) e o resto da lista em cada computador do time.
 
 7. **Acessar**, no cartão de cada computador, confere de verdade antes de conectar (este computador e o outro na rede do Tailscale, a porta da tela respondendo, o Windows App instalado) e diz o que falta. Funciona de qualquer lugar com internet. **Ver e usar a tela** abre a Área de Trabalho Remota de um PC Windows (precisa de Windows Pro com `scripts\remote-desktop-windows.ps1` rodado nele, e do app Windows App no Mac) ou o Compartilhamento de Tela de um Mac.
+
+8. **Proteção:** crie uma senha na central antes de convidar. Nos computadores do time, mudar, pausar ou fechar o TwinFolders passa a pedir essa senha. No Windows, **Preferências → Reforçar com o administrador do Windows** também impede que uma conta padrão desinstale ou desligue a sincronização. O guia abaixo explica o passo a passo e os limites.
 
 Roteiro completo para instalar num escritório, com checklist e modelo de aviso ao time (LGPD): [docs/implantacao-escritorio.md](docs/implantacao-escritorio.md).
 

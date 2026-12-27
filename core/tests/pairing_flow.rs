@@ -67,14 +67,7 @@ fn explicit_pairing_then_share_and_accept_folder() {
 
     // 3. mac shares a folder with a user .stignore line.
     let mac_dir = root.join("Mac Docs");
-    let existing: Vec<String> = mac
-        .client
-        .folders()
-        .unwrap()
-        .into_iter()
-        .map(|f| f.id)
-        .collect();
-    let folder_id = pairing::folder_id_for("Documentos Pessoais", &existing);
+    let folder_id = pairing::folder_id_for("Documentos Pessoais");
     let shared = pairing::share_folder(
         &mac.client,
         &ShareRequest {
@@ -83,6 +76,7 @@ fn explicit_pairing_then_share_and_accept_folder() {
             path: &mac_dir,
             local_id: &mac.id,
             peer_ids: &[&win.id],
+            allow_no_peers: false,
             extra_ignores: &["*.psd"],
         },
     )
@@ -104,7 +98,7 @@ fn explicit_pairing_then_share_and_accept_folder() {
     assert_eq!(offer.offered_by, mac.id);
     assert_eq!(offer.label, "Documentos Pessoais");
     let win_dir = root.join("C_Users_me_Documents");
-    let accepted = pairing::accept_folder(&win.client, offer, &win.id, &win_dir).unwrap();
+    let accepted = pairing::accept_folder(&win.client, offer, &win.id, &win_dir, false).unwrap();
     assert_eq!(accepted.id, folder_id);
     assert!(
         win_dir.join(".stignore").exists(),

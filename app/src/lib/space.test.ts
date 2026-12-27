@@ -21,7 +21,7 @@ describe("hero", () => {
     expect(hero(ov({ devices: [dev({})] }), 2).title).toBe("Dois arquivos precisam de você.");
     expect(hero(ov({ devices: [dev({})] }), 1).title).toBe("Um arquivo precisa de você.");
     expect(hero(ov({ devices: [dev({})] }), 7).title).toBe("7 arquivos precisam de você.");
-    expect(hero(ov({ devices: [dev({})], folders: [folder({ health: { kind: "error", message: "x" } })] }), 0).title).toBe("Algo precisa de atenção.");
+    expect(hero(ov({ devices: [dev({})], folders: [folder({ health: { kind: "error", message: "x", files: 0 } })] }), 0).title).toBe("“F” precisa de atenção.");
   });
 });
 
@@ -29,7 +29,7 @@ describe("connection is not synchronization", () => {
   const on = dev({}); // connected, no traffic
   it("never calls a connected-but-idle link 'up to date' unless the folders are", () => {
     const waiting = ov({ devices: [on], folders: [folder({ health: { kind: "waitingForPeer" } })] });
-    expect(hero(waiting, 0).title).toBe("Conectados. Há pastas aguardando atualização.");
+    expect(hero(waiting, 0).title).toBe("Em dia neste computador.");
     const syncing = ov({ devices: [on], folders: [folder({ health: { kind: "syncing", percent: 40 } as FolderView["health"] })] });
     expect(hero(syncing, 0).title).toBe("Sincronizando suas pastas.");
     const paused = ov({ devices: [on], folders: [folder({ health: { kind: "paused" } })] });
@@ -56,31 +56,55 @@ describe("connection is not synchronization", () => {
   it("hub: no global 'em dia' while part of the team has not confirmed", () => {
     const team = [dev({ id: "A-1", name: "Notebook-Bruno" }), dev({ id: "C-1", name: "PC-Recepcao", connected: false, lastSeen: "2026-11-16T10:00:00Z" })];
     const peers = [
-      { deviceId: "A-1", name: "Notebook-Bruno", connected: true, completion: 100, accepted: true },
-      { deviceId: "C-1", name: "PC-Recepcao", connected: false, completion: 100, accepted: true },
+      { deviceId: "A-1", name: "Notebook-Bruno", connected: true, completion: 100, accepted: true, paused: false, stalled: false },
+      { deviceId: "C-1", name: "PC-Recepcao", connected: false, completion: 100, accepted: true, paused: false, stalled: false },
     ];
-    const o = ov({ devices: team, folders: [folder({ peers })] });
-    expect(hero(o, 0, "hub", "neste Mac")).toEqual({
+    // what the core says with a peer offline: waitingForPeer, never upToDate
+    const o = ov({ devices: team, folders: [folder({ health: { kind: "waitingForPeer" }, peers })] });
+    const at = (iso: string) => hero(o, 0, "hub", "neste Mac", Date.parse(iso));
+    expect(at("2026-11-21T12:00:00Z").sub).toMatch(/^PC-Recepcao está sem contato há 5 dias\. /);
+    expect(at("2026-11-16T12:00:00Z")).toEqual({
       title: "Em dia neste Mac. Parte do time está offline.",
-      sub: "PC-Recepcao ainda não confirmou o recebimento: a troca retoma quando ele estiver ligado, acordado e conectado.",
+      sub: "PC-Recepcao está desligado ou sem rede. A troca retoma quando ele estiver ligado, acordado e conectado.",
       next: "add",
     });
-    const sending = ov({ devices: team, folders: [folder({ peers: [{ ...peers[0], completion: 40, accepted: true }] })] });
-    expect(hero(sending, 0, "hub").title).toBe("Atualizando os computadores do time.");
+    const sending = ov({ devices: team, folders: [folder({ health: { kind: "syncing", percent: 40 }, peers: [{ ...peers[0], completion: 40 }, peers[1]] })] });
+    const h = hero(sending, 0, "hub", "neste Mac", Date.parse("2026-11-21T12:00:00Z"));
+    expect(h.title).toBe("Atualizando os computadores do time.");
+    expect(h.sub).toContain("PC-Recepcao está sem contato há 5 dias");
     const all = ov({ devices: [team[0]], folders: [folder({ peers: [peers[0]] })] });
     expect(hero(all, 0, "hub").title).toBe("O escritório está em dia.");
   });
 
   it("an unknown answer is never 'tudo em dia', and a folder not accepted points to Pendências", () => {
     const pc = dev({ id: "W-1", name: "PC-de-Casa" });
-    const unknown = ov({ devices: [pc], folders: [folder({ peers: [{ deviceId: "W-1", name: "PC-de-Casa", connected: true, completion: null, accepted: true }] })] });
+    const unknown = ov({ devices: [pc], folders: [folder({ peers: [{ deviceId: "W-1", name: "PC-de-Casa", connected: true, completion: null, accepted: true, paused: false, stalled: false }] })] });
     expect(hero(unknown, 0, "personal", "neste Mac")).toEqual({
       title: "Em dia neste Mac.",
       sub: "Ainda não dá para saber se PC-de-Casa já recebeu: ele não informou o que tem.",
       next: "add",
     });
-    const notAccepted = ov({ devices: [pc], folders: [folder({ peers: [{ deviceId: "W-1", name: "PC-de-Casa", connected: true, completion: null, accepted: false }] })] });
-    expect(hero(notAccepted, 0, "personal", "neste Mac").sub).toBe("PC-de-Casa ainda não aceitou a pasta: abra Pendências lá para aceitá-la.");
+    const notAccepted = ov({ devices: [pc], folders: [folder({ peers: [{ deviceId: "W-1", name: "PC-de-Casa", connected: true, completion: null, accepted: false, paused: false, stalled: false }] })] });
+    expect(hero(notAccepted, 0, "personal", "neste Mac").sub).toBe("PC-de-Casa ainda não aceitou a pasta “F”: abra Pendências lá para aceitar.");
+  });
+
+  it("names every computer out of reach, with singular and plural in agreement", () => {
+    const now = Date.parse("2026-11-21T12:00:00Z");
+    const off = (name: string, lastSeen: string | null) => dev({ id: `${name}-1`, name, connected: false, lastSeen });
+    const all = ov({ devices: [off("Ana", "2026-11-16T10:00:00Z"), off("Bia", "2026-11-21T11:00:00Z"), off("Caio", "2026-11-20T10:00:00Z"), off("Davi", null)] });
+    expect(hero(all, 0, "hub", "neste Mac", now).sub).toBe(
+      "Ana está sem contato há 5 dias e Caio está sem contato há 1 dia. Bia está desligado ou sem rede. Davi ainda não se conectou. A troca retoma quando eles estiverem ligados, acordados e conectados.",
+    );
+  });
+
+  it("names a computer that is on but stuck, or where the folder is paused", () => {
+    const team = [dev({ id: "A-1", name: "Bruno" }), dev({ id: "B-1", name: "Carla" })];
+    const p = { connected: true, accepted: true, paused: false, stalled: false, completion: 100 };
+    const o = ov({ devices: team, folders: [folder({ label: "Clientes", health: { kind: "waitingForPeer" }, peers: [{ ...p, deviceId: "A-1", name: "Bruno", completion: 97, stalled: true }, { ...p, deviceId: "B-1", name: "Carla", paused: true }] })] });
+    const h = hero(o, 0, "hub", "neste Mac");
+    expect(h.title).toBe("Em dia neste Mac. Bruno e Carla pararam de receber.");
+    expect(h.sub).toContain("“Clientes” parou de avançar em Bruno.");
+    expect(h.sub).toContain("“Clientes” está pausada em Carla: retome lá.");
   });
 
   it("a central with no computers still puts its first request first", () => {
@@ -105,7 +129,7 @@ describe("connection is not synchronization", () => {
 
   it("treats an offline computer as a calm wait, and ranks folder states", () => {
     expect(folderState([])).toBe("none");
-    expect(folderState([folder({ health: { kind: "error", message: "x" } }), folder({ health: { kind: "syncing", percent: 1 } as FolderView["health"] })])).toBe("error");
+    expect(folderState([folder({ health: { kind: "error", message: "x", files: 0 } }), folder({ health: { kind: "syncing", percent: 1 } as FolderView["health"] })])).toBe("error");
   });
 });
 

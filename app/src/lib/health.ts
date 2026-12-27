@@ -1,3 +1,4 @@
+import { errorLine } from "./problem";
 import type { FolderHealth, FolderView, Overview } from "../types";
 
 export type Tone = "ok" | "busy" | "wait" | "error" | "muted";
@@ -23,7 +24,7 @@ export function describeHealth(h: FolderHealth): HealthText {
     case "paused":
       return { label: "Pausado", tone: "muted" };
     case "error":
-      return { label: "Erro", tone: "error", detail: h.message };
+      return { label: "Erro", tone: "error", detail: errorLine(h) };
   }
 }
 

@@ -45,6 +45,10 @@ pub struct Invite {
     pub key: String,
     /// Expiry, Unix seconds.
     pub exp: u64,
+    /// Salted hash of the owner's password (see [`crate::lock`]); the team
+    /// computer then asks for it before any change. Never the password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -115,6 +119,7 @@ impl Invite {
             code,
             key,
             exp: now + VALID_SECS,
+            lock: None,
         }
     }
 
@@ -134,6 +139,10 @@ impl Invite {
             || !valid_code(&inv.code)
             || !valid_key(&inv.key)
             || inv.addrs.len() > MAX_ADDRS
+            || inv
+                .lock
+                .as_deref()
+                .is_some_and(|l| !crate::lock::valid_verifier(l))
         {
             return Err(Error::Damaged);
         }
@@ -339,6 +348,17 @@ mod tests {
         }
         .encode();
         assert_eq!(Invite::decode(&bad_key, 1001), Err(Error::Damaged));
+    }
+
+    #[test]
+    fn owner_lock_travels_and_a_bad_one_is_refused() {
+        let v = crate::lock::new_verifier("12345678").unwrap();
+        let mut inv = sample(1000);
+        inv.lock = Some(v.clone());
+        let back = Invite::decode(&inv.encode(), 1001).unwrap();
+        assert_eq!(back.lock, Some(v));
+        inv.lock = Some("pbkdf2-sha256$1$00$00".into());
+        assert_eq!(Invite::decode(&inv.encode(), 1001), Err(Error::Damaged));
     }
 
     #[test]

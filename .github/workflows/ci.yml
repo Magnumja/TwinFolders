@@ -77,12 +77,12 @@ jobs:
       - name: test
         run: cargo test --workspace --exclude twinfolders-app -- --nocapture
 
-      - name: SSH setup scripts (syntax)
+      - name: setup scripts (syntax)
         shell: bash
         run: |
           bash -n scripts/ssh-setup-mac.sh
           if [ "$RUNNER_OS" = "Windows" ]; then
-            for f in scripts/ssh-setup-windows.ps1 scripts/remote-desktop-windows.ps1; do
+            for f in scripts/ssh-setup-windows.ps1 scripts/remote-desktop-windows.ps1 scripts/protect-windows.ps1; do
               powershell -NoProfile -Command "\$e=\$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$f',[ref]\$null,[ref]\$e); if (\$e.Count) { \$e | ForEach-Object { Write-Error \$_.Message }; exit 1 } else { '$f: OK' }"
             done
           fi
@@ -143,7 +143,7 @@ jobs:
           test "$(sha256sum "${name}.zip" | awk '{print $1}')" = "3ce7da770f546a8d02b65b2e7ee31f2a3b8b7c3f990ede045590cca4172ecfe1"
           /c/Windows/System32/tar.exe -xf "${name}.zip" # no unzip on the runner
           echo "ST_BIN=$(cygpath -w "$PWD/${name}/syncthing.exe")" >> "$GITHUB_ENV"
-      - name: install -> status -> uninstall
+      - name: install -> status
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -164,6 +164,125 @@ jobs:
           $p = Get-CimInstance Win32_Process -Filter "Name='syncthing.exe'"
           $p | Select-Object ProcessId, CommandLine | Format-List
           if ($p.CommandLine -match 'apikey') { throw "API key on command line" }
+
+      # The runner's account stands in for the employee. It is an administrator,
+      # so what a standard user can do is checked on the access lists.
+      # ASCII only here: Windows PowerShell may read this step without a BOM.
+      - name: protect-windows.ps1 -> checks -> -Undo
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $me = "$env:USERDOMAIN\$env:USERNAME"
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $pf = "$env:ProgramFiles\TwinFolders"
+          $lock = "$env:ProgramData\TwinFolders\lock.json"
+          $exe = "$pf\bin\syncthing.exe"
+          $write = 0x500D0156 # write, delete, change permissions or owner
+          $trusted = @('S-1-5-18', 'S-1-5-32-544')
+
+          function Protect([string[]]$more) {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\protect-windows.ps1 @more | Out-Host
+            $script:code = $LASTEXITCODE
+          }
+          function Assert-ReadOnly($sddl, $what) {
+            $sd = New-Object Security.AccessControl.RawSecurityDescriptor $sddl
+            foreach ($a in $sd.DiscretionaryAcl) {
+              "  $what $($a.AceType) $($a.SecurityIdentifier) 0x$('{0:x}' -f $a.AccessMask)" | Out-Host
+              if ($trusted -notcontains $a.SecurityIdentifier.Value -and ($a.AccessMask -band $write)) { throw "$what can be changed by $($a.SecurityIdentifier)" }
+            }
+          }
+          function Get-Task { Get-ScheduledTask -TaskPath '\TwinFolders\' -TaskName 'Syncthing' }
+          function Get-Sddl($path) {
+            $s = New-Object -ComObject Schedule.Service; $s.Connect()
+            if ($path) { $s.GetFolder('\TwinFolders').GetTask($path).GetSecurityDescriptor(4) } else { $s.GetFolder('\TwinFolders').GetSecurityDescriptor(4) }
+          }
+          function Wait-Syncthing($path) {
+            for ($i = 0; $i -lt 90; $i++) {
+              $l = Get-NetTCPConnection -LocalPort 8385 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($l -and (Get-Process -Id $l.OwningProcess).Path -eq $path) { return }
+              Start-Sleep 1
+            }
+            throw "Syncthing is not listening from $path"
+          }
+
+          $cfg = "$env:LOCALAPPDATA\tf-ci-config"
+          New-Item -ItemType Directory -Force $cfg | Out-Null
+          $verifier = 'pbkdf2-sha256$600000$' + ('ab' * 16) + '$' + ('cd' * 32)
+          $hub = (@('ABCDEFG') * 8) -join '-'
+          $utf8 = New-Object Text.UTF8Encoding $false
+          [IO.File]::WriteAllText("$cfg\lock.json", (ConvertTo-Json @{ verifier = $verifier }), $utf8)
+          [IO.File]::WriteAllText("$cfg\workspace.json", (ConvertTo-Json @{ role = 'member'; hubId = $hub; hubName = 'mac-central' }), $utf8)
+          $run = @('-AccountName', $me, '-AppConfig', $cfg)
+
+          # Not installed per machine: refused, nothing changed.
+          Protect $run
+          if ($code -eq 0 -or (Test-Path $lock)) { throw "must refuse without a per-machine install" }
+          New-Item -ItemType Directory -Force $pf | Out-Null
+          New-Item -ItemType File -Force "$pf\twinfolders-app.exe" | Out-Null
+
+          # A folder anyone could have planted in ProgramData.
+          New-Item -ItemType Directory -Force (Split-Path $lock) | Out-Null
+          Set-Content $lock 'planted'
+
+          # The unsigned/unknown path is for administrators: -SyncthingExe.
+          $sig = Get-AuthenticodeSignature $env:ST_BIN
+          "Syncthing signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
+          Protect $run
+          if ($code -ne 0) {
+            Write-Host "::warning::protect-windows.ps1 refused the official syncthing.exe by itself (see its message); retrying with -SyncthingExe"
+            if (-not (Get-Task)) { throw "a refusal must keep the task" }
+            Wait-Syncthing $env:ST_BIN
+            Protect ($run + @('-SyncthingExe', $env:ST_BIN))
+            if ($code -ne 0) { throw "protect failed" }
+          }
+
+          $j = Get-Content -Raw $lock | ConvertFrom-Json
+          if ($j.verifier -cne $verifier -or $j.hubId -cne $hub -or $j.hubName -cne 'mac-central') { throw "lock content" }
+          if ([IO.File]::ReadAllBytes($lock)[0] -ne 0x7B) { throw "lock.json must have no BOM" }
+          foreach ($p in $lock, (Split-Path $lock)) {
+            $acl = Get-Acl $p
+            if (-not $acl.AreAccessRulesProtected) { throw "$p inherits permissions" }
+            if ($trusted -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) { throw "$p owner" }
+            Assert-ReadOnly $acl.Sddl $p
+          }
+          Assert-ReadOnly (Get-Sddl 'Syncthing') 'task'
+          Assert-ReadOnly (Get-Sddl '') 'task folder'
+          $task = Get-Task
+          if ($task.Actions[0].Execute -ne $exe) { throw "task runs $($task.Actions[0].Execute)" }
+          if ("$($task.Principal.RunLevel)" -ne 'Limited') { throw "run level" }
+          $xml = Export-ScheduledTask -TaskPath '\TwinFolders\' -TaskName 'Syncthing'
+          if ($xml -notmatch 'PT5M' -or $xml -notmatch 'IgnoreNew') { throw "no 5 minute repetition" }
+          Wait-Syncthing $exe
+          # Killed by the person: the task brings it back by itself.
+          Get-NetTCPConnection -LocalPort 8385 -State Listen | Select-Object -First 1 | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+          $back = $false
+          for ($i = 0; $i -lt 26 -and -not $back; $i++) { Start-Sleep 15; $back = [bool](Get-NetTCPConnection -LocalPort 8385 -State Listen -ErrorAction SilentlyContinue) }
+          if (-not $back) { throw "Syncthing did not come back after being killed" }
+          "EVIDENCE: back about $($i * 15) s after being killed"
+          $fw = Get-NetFirewallRule -Name 'TwinFolders-Syncthing'
+          if ("$($fw.Profile)" -ne 'Private' -or "$($fw.Direction)" -ne 'Inbound') { throw "firewall rule" }
+
+          # Again: keeps what the administrator fixed, even if the copy changed.
+          [IO.File]::WriteAllText("$cfg\lock.json", (ConvertTo-Json @{ verifier = $verifier.Replace('cd', 'ef') }), $utf8)
+          Protect $run
+          if ($code -ne 0) { throw "second run failed" }
+          if ((Get-Content -Raw $lock | ConvertFrom-Json).verifier -cne $verifier) { throw "second run replaced the lock" }
+
+          Protect @('-AccountName', $me, '-Undo')
+          if ($code -ne 0) { throw "undo failed" }
+          if (Test-Path $lock) { throw "lock still there" }
+          if (Get-NetFirewallRule -Name 'TwinFolders-Syncthing' -ErrorAction SilentlyContinue) { throw "firewall rule still there" }
+          $owners = (New-Object Security.AccessControl.RawSecurityDescriptor (Get-Sddl 'Syncthing')).DiscretionaryAcl | ForEach-Object { $_.SecurityIdentifier.Value }
+          if ($owners -notcontains $sid) { throw "the account did not get its task back" }
+          Wait-Syncthing $exe
+          if (-not (Test-Path "$env:LOCALAPPDATA\TwinFolders\syncthing\config.xml")) { throw "data must be kept" }
+          "EVIDENCE: protect-windows.ps1 protect/re-run/undo OK"
+
+      - name: uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tf = ".\target\debug\twinfolders.exe"
           & $tf service uninstall
           if ($LASTEXITCODE -ne 0) { throw "uninstall failed" }
           if (Get-ScheduledTask -TaskPath '\TwinFolders\' -TaskName 'Syncthing' -ErrorAction SilentlyContinue) { throw "task still registered" }

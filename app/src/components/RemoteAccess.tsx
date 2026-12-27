@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import type { DeviceView } from "../types";
 import { remoteSteps, type RemoteCheck } from "../lib/remote";
 import { Modal } from "./Modal";

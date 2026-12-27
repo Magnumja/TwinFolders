@@ -5,6 +5,8 @@ pub mod client;
 pub mod conflict;
 pub mod guitls;
 pub mod invite;
+pub mod lock;
+pub mod machine;
 pub mod names;
 pub mod overview;
 pub mod pairing;

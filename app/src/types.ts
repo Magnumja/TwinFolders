@@ -6,7 +6,13 @@ export type FolderHealth =
   | { kind: "waitingForPeer" }
   | { kind: "scanning" }
   | { kind: "paused" }
-  | { kind: "error"; message: string };
+  /** files > 0: only those failed, the rest syncs; 0: the whole folder stopped. */
+  | { kind: "error"; message: string; files: number };
+
+export interface FileError {
+  path: string;
+  error: string;
+}
 
 export interface PeerProgress {
   deviceId: string;
@@ -16,6 +22,10 @@ export interface PeerProgress {
   completion: number | null;
   /** false: connected but has not accepted the folder yet. */
   accepted: boolean;
+  /** The folder is paused on that computer: it receives nothing. */
+  paused: boolean;
+  /** Connected and missing files, but nothing has moved for a while. */
+  stalled: boolean;
 }
 
 export interface FolderView {
@@ -26,6 +36,7 @@ export interface FolderView {
   needBytes: number;
   globalBytes: number;
   peers: PeerProgress[];
+  /** Last known file change; null when none was recorded. */
   lastSync: string | null;
 }
 
@@ -100,8 +111,13 @@ export type Snapshot =
 export interface ConflictEntry {
   conflictPath: string;
   originalPath: string;
+  /** Who made the CURRENT version. The author of the other one is not known. */
   deviceShortId: string;
+  /** When the conflict was found. */
   when: string;
+  /** Last edit of each version, Unix seconds. */
+  conflictModified: number | null;
+  originalModified: number | null;
   conflictSize: number;
   originalSize: number | null;
 }
@@ -114,6 +130,23 @@ export interface FolderConflicts {
 }
 
 export type Resolution = "keepMine" | "keepOther" | "keepBoth";
+
+/** main.rs SavedVersion: a file kept in a folder's history on this computer. */
+export interface SavedVersion {
+  path: string;
+  /** Syncthing's key for this version, sent back to restore it. */
+  versionTime: string;
+  modTime: string;
+  size: number;
+  /** No file is in that place now. */
+  deleted: boolean;
+}
+
+/** main.rs SavedVersions: the newest versions, and how many there are. */
+export interface SavedVersions {
+  items: SavedVersion[];
+  total: number;
+}
 
 export interface ResolveOutcome {
   archived: string[];
@@ -151,6 +184,18 @@ export interface Workspace {
   joining?: { code: string; originalName: string };
 }
 
+/** The owner's password on this computer (main.rs LockView). */
+export interface LockView {
+  hasPassword: boolean;
+  locked: boolean;
+  /** Unix seconds; null when not unlocked for a while. */
+  unlockedUntil: number | null;
+  /** The Windows administrator protects it too: the app cannot change the password. */
+  byAdmin: boolean;
+  /** Windows team computer with a password, not yet protected by the administrator. */
+  canProtect: boolean;
+}
+
 /** office invites on the central (main.rs Invites). */
 export interface Invites {
   open: { code: string; expires: number; folders: string[] }[];
@@ -162,6 +207,8 @@ export interface InvitePreview {
   hubId: string;
   hubName: string;
   expires: number;
+  /** The invite carries the owner's password. */
+  protected: boolean;
 }
 
 export type View = "overview" | "folders" | "computers" | "activity" | "pending" | "help";

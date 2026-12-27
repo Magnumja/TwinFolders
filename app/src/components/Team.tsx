@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import { listen } from "@tauri-apps/api/event";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, motion } from "motion/react";
@@ -10,9 +10,10 @@ import { relativeTime, shortId } from "../lib/format";
 import { connectionKind } from "../lib/space";
 import { RemoteAccess } from "./RemoteAccess";
 import { ComputerDetail } from "./ComputerDetail";
-import { ROLE_LABEL, deviceName, foldersByDevice, validSelection } from "../lib/team";
+import { ROLE_LABEL, SILENT_DAYS, deviceName, foldersByDevice, silentDays, stuckText, validSelection } from "../lib/team";
 import { useSafeMotion } from "../hooks/useSafeMotion";
 import { Modal } from "./Modal";
+import { useLock } from "./Lock";
 import { useToast } from "./Toasts";
 import { Dot, IconCopy, IconLaptop, IconMonitor, SwapText } from "./ui";
 import { ActionMenu, type MenuItem } from "./Menu";
@@ -21,10 +22,11 @@ import { ActionMenu, type MenuItem } from "./Menu";
 export const RoleContext = createContext<Role>("personal");
 export const useRole = () => useContext(RoleContext);
 
-export function deviceState(d: DeviceView): { tone: "ok" | "wait" | "muted"; text: string } {
+export function deviceState(d: DeviceView): { tone: "ok" | "wait" | "error" | "muted"; text: string } {
   if (d.paused) return { tone: "muted", text: "Pausado" };
   if (d.connected) return { tone: "ok", text: `Online por ${connectionKind(d.address) || "conexão direta"}` };
   if (!d.lastSeen) return { tone: "muted", text: "Aguardando aprovação" };
+  if (silentDays(d) >= SILENT_DAYS) return { tone: "error", text: `Sem contato ${relativeTime(d.lastSeen)}` };
   return { tone: "wait", text: `Visto ${relativeTime(d.lastSeen)}` };
 }
 
@@ -154,6 +156,10 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
             const s = deviceState(d);
             const name = deviceName(d, d.id);
             const folders = byDevice.get(d.id) ?? [];
+            const stuck = folders.flatMap((f) => {
+              const s = f.health.kind === "paused" ? null : stuckText(f.peers.find((p) => p.deviceId === d.id)!);
+              return s ? [`“${f.label}”: ${s.short.toLowerCase()}`] : [];
+            });
             const change = last.get(d.id.slice(0, 7));
             const items: MenuItem[] = [{ label: "Documentos e atividade", onSelect: () => setDetail(d) }];
             if (role !== "member") {
@@ -173,7 +179,13 @@ export function DeviceGrid({ overview, onChanged }: { overview: Overview; onChan
                     <span className="sub block">ID {shortId(d.id)}</span>
                   </span>
                 </span>
-                <span className="device-link"><Dot tone={s.tone} /> {s.text}</span>
+                <span className="device-link">
+                  <Dot tone={s.tone} />
+                  <span className={s.tone === "error" ? "state-error" : undefined}>
+                    {s.text}
+                    {stuck.length > 0 && <span className="state-wait block">{stuck[0]}{stuck.length > 1 ? ` e mais ${stuck.length - 1}` : ""}</span>}
+                  </span>
+                </span>
                 <button type="button" className="device-folders" onClick={() => setDetail(d)} title="Ver documentos e atividade">
                   {folders.length === 0 ? "Nenhuma pasta compartilhada" : folders.length === 1 ? `Pasta: ${folders[0].label}` : `${folders.length} pastas: ${folders.slice(0, 3).map((f) => f.label).join(", ")}${folders.length > 3 ? "…" : ""}`}
                 </button>
@@ -274,6 +286,7 @@ const ROLE_EFFECT: Record<Role, string> = {
 export function RolePicker({ role, onChange, hubName }: { role: Role; onChange: (r: Role) => void; hubName?: string }) {
   // Picking only previews the change; nothing is saved until it is confirmed.
   const [next, setNext] = useState<Role | null>(null);
+  const { guard, view: lockView } = useLock();
   const shown = next ?? role;
   return (
     <fieldset className="role-picker">
@@ -295,15 +308,20 @@ export function RolePicker({ role, onChange, hubName }: { role: Role; onChange: 
           {role === "member" && (
             <p>Este computador deixa de estar ligado à central{hubName ? ` (${hubName})` : ""}, e um convite ainda pendente é descartado.</p>
           )}
+          {role === "hub" && next === "personal" && lockView?.hasPassword && (
+            <p>A senha dos computadores do time é apagada daqui. Eles continuam protegidos pela que já têm.</p>
+          )}
           <p className="muted small">Computadores e pastas já conectados continuam como estão.</p>
           <div className="actions start">
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => {
-                onChange(next);
-                setNext(null);
-              }}
+              onClick={() =>
+                guard(() => {
+                  onChange(next);
+                  setNext(null);
+                })
+              }
             >
               Trocar para {ROLE_LABEL[next].title}
             </button>

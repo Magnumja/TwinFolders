@@ -1,12 +1,14 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import { AnimatePresence, motion } from "motion/react";
 import { springs } from "../lib/motion-tokens";
 import type { InvitePreview, Invites, Overview, Workspace } from "../types";
 import { expiresIn, looksLikeInvite } from "../lib/invite";
 import { useToast } from "./Toasts";
 import { IconCopy } from "./ui";
+import { useLock } from "./Lock";
+import { NoPasswordNotice } from "./OwnerPassword";
 
 /** Workspace (role, central, join state) and a way to reload it after changes. */
 export const WorkspaceContext = createContext<{ ws: Workspace; reload: () => void }>({ ws: { role: "personal" }, reload: () => {} });
@@ -79,7 +81,7 @@ export function InviteCreator({ overview, onCreated }: { overview: Overview; onC
 
   return (
     <div className="invite-body flush">
-      <p className="sub">Gere um convite e mande para a pessoa (mensagem ou e-mail). Ela cola no TwinFolders do computador dela. Vale 24 horas e só serve uma vez.</p>
+      <p className="sub">Gere um convite e mande para a pessoa (mensagem ou e-mail). Ela cola no TwinFolders do computador dela. Vale 24 horas e só serve para um computador entrar.</p>
       {overview.folders.length > 0 && (
         <div className="field">
           <span className="field-label">Pastas que esse computador vai receber (pode mudar depois)</span>
@@ -92,6 +94,8 @@ export function InviteCreator({ overview, onCreated }: { overview: Overview; onC
           </div>
         </div>
       )}
+      {/* An invite made before the password does not carry it: make another. */}
+      <NoPasswordNotice onCreated={() => setText(null)} />
       <div className="actions start">
         <button className="btn btn-primary" onClick={create} disabled={busy}>{busy ? "Gerando…" : text ? "Gerar outro convite" : "Gerar convite"}</button>
       </div>
@@ -132,7 +136,7 @@ export function OpenInvites({ overview, refreshKey }: { overview: Overview; refr
       <div className="panel-head">
         <div>
           <h2>Convites abertos</h2>
-          <p className="sub">Ainda não usados. Cancele um se ele foi para a pessoa errada.</p>
+          <p className="sub">Ninguém entrou com eles ainda. Cancele um se ele foi para a pessoa errada, ou depois de usá-lo só para trocar a senha.</p>
         </div>
       </div>
       <div className="invite-body">
@@ -160,7 +164,11 @@ export function JoinInvite({ onJoined }: { onJoined: () => void }) {
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { reload } = useWorkspace();
+  const { ws, reload } = useWorkspace();
+  // Already in a team: a new invite brings a new password and keeps the folders.
+  const inTeam = ws.role === "member" && !!ws.hubId && !ws.joining;
+  const sameHub = inTeam && preview?.hubId === ws.hubId;
+  const { guard } = useLock();
   const toast = useToast();
 
   const read = async (value: string) => {
@@ -179,7 +187,7 @@ export function JoinInvite({ onJoined }: { onJoined: () => void }) {
     setError(null);
     try {
       const hub = await invoke<string>("join_with_invite", { text });
-      toast("ok", `Pedido enviado para ${hub}. Assim que a central aprovar, este computador entra no time.`);
+      toast("ok", sameHub ? `Convite de ${hub} aceito. As pastas continuam como estavam.` : `Pedido enviado para ${hub}. Assim que a central aprovar, este computador entra no time.`);
       reload();
       onJoined();
     } catch (e) {
@@ -191,24 +199,26 @@ export function JoinInvite({ onJoined }: { onJoined: () => void }) {
 
   return (
     <div className="join-invite">
+      {inTeam && <p className="modal-intro">As pastas que já estão neste computador continuam nele.</p>}
       <label className="field">
         <span className="field-label">Convite da central</span>
-        <textarea id="convite" rows={3} placeholder="twinfolders-convite:…" value={text} onChange={(e) => read(e.target.value)} spellCheck={false} />
+        <textarea id="convite" data-autofocus rows={3} placeholder="twinfolders-convite:…" value={text} onChange={(e) => read(e.target.value)} spellCheck={false} />
       </label>
       {preview && (
         <div className="notice notice-ok">
-          <strong>Entrar no espaço de {preview.hubName || "uma central"}</strong>
+          <strong>{sameHub ? `Convite novo de ${preview.hubName || "sua central"}` : `Entrar no espaço de ${preview.hubName || "uma central"}`}</strong>
           <p>
             ID da central começa com <b>{preview.hubId.split("-")[0]}</b> ({expiresIn(preview.expires)}). Este computador passa a ser do time e só se conecta a essa central.
           </p>
           <p>
             Ao entrar, a central vê a atividade (quem muda o quê, e quando) das pastas que forem compartilhadas aqui. O resto deste computador nunca é visto.
           </p>
+          {preview.protected && <p>Depois de entrar, mudanças no TwinFolders deste computador pedem a senha da central, e ele abre sozinho quando você entra no computador.</p>}
         </div>
       )}
       {error && <p className="error">{error}</p>}
       <div className="actions start">
-        <button className="btn btn-primary" onClick={join} disabled={!preview || busy}>{busy ? "Entrando…" : "Entrar no time"}</button>
+        <button className="btn btn-primary" onClick={() => guard(join)} disabled={!preview || busy}>{busy ? (sameHub ? "Usando…" : "Entrando…") : sameHub ? "Usar este convite" : "Entrar no time"}</button>
       </div>
     </div>
   );

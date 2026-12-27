@@ -6,6 +6,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod alerts;
 mod audit;
 mod office;
 mod reveal;
@@ -21,8 +22,9 @@ use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
-use twinfolders_core::client::{Ignores, PendingDevice, PendingFolder, SyncthingClient};
+use twinfolders_core::client::{FileError, Ignores, PendingDevice, PendingFolder, SyncthingClient};
 use twinfolders_core::conflict::Resolution;
 use twinfolders_core::overview::{self, Overview, RateSample};
 use twinfolders_core::pairing::{self, ShareRequest};
@@ -30,7 +32,7 @@ use twinfolders_core::preflight;
 use twinfolders_core::resolve::{self, ConflictEntry, Outcome};
 use twinfolders_core::service::{self, ServiceConfig};
 use twinfolders_core::versioning::Choice;
-use twinfolders_core::{activity, invite, setup, stconfig, tailscale};
+use twinfolders_core::{activity, invite, lock as owner_lock, machine, setup, stconfig, tailscale};
 
 /// Events that change what the panel shows.
 const WATCHED_EVENTS: &[&str] = &[
@@ -70,6 +72,10 @@ struct AppState {
     last: Mutex<Option<(Instant, Overview)>>,
     /// The app's config folder (role, invites, SSH users), set at startup.
     config_dir: Mutex<Option<PathBuf>>,
+    /// Whether the owner's password was typed recently (team computers).
+    session: Mutex<owner_lock::Session>,
+    /// Newest recorded change per folder ID, for "última mudança".
+    last_change: Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl AppState {
@@ -79,6 +85,16 @@ impl AppState {
             .ok_or_else(|| "pasta de configuração indisponível".into())
     }
 
+    fn note_changes(&self, entries: &[activity::Entry]) {
+        let mut map = lock(&self.last_change);
+        for e in entries {
+            let cur = map.get(&e.folder_id).map(String::as_str);
+            if let Some(t) = overview::newest(cur, Some(&e.time)) {
+                map.insert(e.folder_id.clone(), t);
+            }
+        }
+    }
+
     /// Records an action done through the app (best effort).
     fn audit(&self, action: &str, detail: &str) {
         if let Ok(dir) = self.dir() {
@@ -86,10 +102,42 @@ impl AppState {
         }
     }
 
+    /// This computer's role. An administrator's lock wins over the file in
+    /// the person's own account.
     fn workspace(&self) -> Workspace {
-        self.dir()
+        let ws = self
+            .dir()
             .map(|d| office::read_workspace(&d))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        office::apply_admin_lock(ws, owner_lock::admin_lock())
+    }
+
+    /// The owner's password record in force here, and whether it is the
+    /// administrator's copy.
+    fn owner_lock(&self) -> Option<(owner_lock::LockFile, bool)> {
+        owner_lock::admin_lock().map(|l| (l, true)).or_else(|| {
+            let dir = self.dir().ok()?;
+            owner_lock::read(&dir.join(owner_lock::LOCK_FILE)).map(|l| (l, false))
+        })
+    }
+
+    fn is_locked(&self) -> bool {
+        // Not "is a member": a lost role file must not open the computer.
+        self.workspace().role != Role::Hub
+            && self.owner_lock().is_some_and(|(l, _)| {
+                lock(&self.session)
+                    .remaining(&l.verifier, Instant::now())
+                    .is_none()
+            })
+    }
+
+    /// Call first in every command that changes or stops syncing. The UI
+    /// recognises the prefix and asks for the password.
+    fn require_unlocked(&self) -> Result<(), String> {
+        if self.is_locked() {
+            return Err("[bloqueado] Esta mudança pede a senha da central.".into());
+        }
+        Ok(())
     }
 }
 
@@ -134,6 +182,10 @@ fn folder_root(c: &SyncthingClient, folder_id: &str) -> Result<PathBuf, String> 
 /// Peer-offered folder labels end up in OS notifications: drop control and
 /// invisible/bidi characters and cap the length.
 fn clean_label(s: &str) -> String {
+    clean_text(s, 80)
+}
+
+fn clean_text(s: &str, max: usize) -> String {
     let cleaned: String = s
         .chars()
         .filter(|c| {
@@ -141,8 +193,8 @@ fn clean_label(s: &str) -> String {
                 && !matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
         })
         .collect();
-    let mut out: String = cleaned.trim().chars().take(80).collect();
-    if cleaned.trim().chars().count() > 80 {
+    let mut out: String = cleaned.trim().chars().take(max).collect();
+    if cleaned.trim().chars().count() > max {
         out.push('…');
     }
     out
@@ -261,7 +313,11 @@ fn snapshot(st: &AppState) -> Snapshot {
     };
     let prev = lock(&st.rates).clone();
     match overview::collect(&client, prev.as_ref()) {
-        Ok((ov, sample)) => {
+        Ok((mut ov, sample)) => {
+            for f in &mut ov.folders {
+                let here = lock(&st.last_change).get(&f.id).cloned();
+                f.last_sync = overview::newest(f.last_sync.as_deref(), here.as_deref());
+            }
             finish_join(st, &client, &ov);
             *lock(&st.rates) = Some(sample);
             *last = Some((Instant::now(), ov.clone()));
@@ -395,6 +451,9 @@ async fn install_syncthing() -> Result<(), String> {
 /// Returns this computer's device ID.
 #[tauri::command]
 async fn install_service(state: State<'_, Arc<AppState>>) -> Result<String, String> {
+    if owner_lock::admin_lock().is_some() {
+        return Err("o administrador deste computador cuida da sincronização; reinicie o computador e, se não voltar, chame a central".into());
+    }
     let st = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let bin = setup::find_syncthing()
@@ -734,6 +793,7 @@ async fn add_device(
     name: String,
     address: String,
 ) -> Result<String, String> {
+    state.require_unlocked()?;
     if let Ok(id) = twinfolders_core::peer::normalize_device_id(&device_id) {
         office::member_guard(&state.workspace(), &[&id])?;
     }
@@ -757,6 +817,7 @@ async fn approve_device(
     device_id: String,
     name: String,
 ) -> Result<(), String> {
+    state.require_unlocked()?;
     let note = format!("{} ({})", invite::parse_tag(&name).0, short(&device_id));
     let ws = state.workspace();
     office::member_guard(&ws, &[&device_id])?;
@@ -824,18 +885,15 @@ async fn share_folder(
     peer_ids: Vec<String>,
     extra_ignores: Vec<String>,
 ) -> Result<String, String> {
+    state.require_unlocked()?;
     let note = format!("\"{label}\" com {} computador(es)", peer_ids.len());
     let refs: Vec<&str> = peer_ids.iter().map(String::as_str).collect();
-    office::member_guard(&state.workspace(), &refs)?;
+    let ws = state.workspace();
+    office::member_guard(&ws, &refs)?;
+    let hub = ws.role == Role::Hub;
     with_client(state.inner(), move |c| {
         let local_id = c.my_id().map_err(|e| e.to_string())?;
-        let existing: Vec<String> = c
-            .folders()
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|f| f.id)
-            .collect();
-        let id = pairing::folder_id_for(&label, &existing);
+        let id = pairing::folder_id_for(&label);
         let peers: Vec<&str> = peer_ids.iter().map(String::as_str).collect();
         let extras: Vec<&str> = extra_ignores.iter().map(String::as_str).collect();
         pairing::share_folder(
@@ -846,6 +904,7 @@ async fn share_folder(
                 path: std::path::Path::new(&path),
                 local_id: &local_id,
                 peer_ids: &peers,
+                allow_no_peers: hub,
                 extra_ignores: &extras,
             },
         )
@@ -863,6 +922,7 @@ async fn set_folder_peers(
     folder_id: String,
     peer_ids: Vec<String>,
 ) -> Result<(), String> {
+    state.require_unlocked()?;
     let note = format!("{folder_id}: agora com {} computador(es)", peer_ids.len());
     let refs: Vec<&str> = peer_ids.iter().map(String::as_str).collect();
     office::member_guard(&state.workspace(), &refs)?;
@@ -879,15 +939,138 @@ async fn set_folder_peers(
 /// Its files stay where they are.
 #[tauri::command]
 async fn remove_device(state: State<'_, Arc<AppState>>, device_id: String) -> Result<(), String> {
-    let note = short(&device_id);
-    if state.workspace().role == Role::Member {
+    state.require_unlocked()?;
+    let role = state.workspace().role;
+    if role == Role::Member {
         return Err("num computador do time, só a central desconecta computadores".into());
     }
+    let dir = state.dir()?;
+    let id = device_id.clone();
+    let name = with_client(state.inner(), move |c| {
+        let name = c
+            .devices()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|d| d.device_id == id)
+            .map(|d| d.name)
+            .unwrap_or_default();
+        pairing::remove_device(c, &id).map_err(|e| e.to_string())?;
+        if !name.is_empty() {
+            // The activity list still has to say who it was.
+            let _ = office::remember_former(&dir, &short(&id), &name);
+        }
+        if role == Role::Hub {
+            // It keeps trying to connect: don't ask the owner every time.
+            let _ = c.ignore_device(&id, &name);
+        }
+        Ok(name)
+    })
+    .await?;
+    state.audit(
+        "Computador desconectado",
+        format!("{name} ({})", short(&device_id)).trim(),
+    );
+    Ok(())
+}
+
+/// Refuses a computer that asked to connect; it stops appearing until the
+/// central makes a new invite.
+#[tauri::command]
+async fn refuse_device(
+    state: State<'_, Arc<AppState>>,
+    device_id: String,
+    name: String,
+) -> Result<(), String> {
+    state.require_unlocked()?;
+    let clean = clean_label(&invite::parse_tag(&name).0);
+    let note = format!("{clean} ({})", short(&device_id));
+    let id = twinfolders_core::peer::normalize_device_id(&device_id).map_err(|e| e.to_string())?;
     with_client(state.inner(), move |c| {
-        pairing::remove_device(c, &device_id).map_err(|e| e.to_string())
+        c.ignore_device(&id, &clean).map_err(|e| e.to_string())
     })
     .await
-    .inspect(|_| state.audit("Computador desconectado", &note))
+    .inspect(|_| state.audit("Pedido recusado", &note))
+}
+
+/// Names of computers no longer connected, by short ID.
+#[tauri::command]
+fn get_former_devices(
+    state: State<'_, Arc<AppState>>,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    Ok(office::read_former(&state.dir()?))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedVersion {
+    path: String,
+    /// Syncthing's key for this version, sent back to restore it.
+    version_time: String,
+    mod_time: String,
+    size: u64,
+    /// No file is in that place now: it was deleted or renamed.
+    deleted: bool,
+}
+
+#[derive(Serialize)]
+struct SavedVersions {
+    items: Vec<SavedVersion>,
+    /// How many there are; `items` holds the newest ones.
+    total: usize,
+}
+
+const VERSIONS_LIMIT: usize = 20_000;
+
+/// Versions kept on this computer, newest first.
+#[tauri::command]
+async fn list_versions(
+    state: State<'_, Arc<AppState>>,
+    folder_id: String,
+) -> Result<SavedVersions, String> {
+    with_client(state.inner(), move |c| {
+        let root = folder_root(c, &folder_id)?;
+        let all = c.folder_versions(&folder_id).map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for (path, versions) in all.as_object().into_iter().flatten() {
+            let deleted = !root.join(path).exists();
+            for v in versions.as_array().into_iter().flatten() {
+                let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+                out.push(SavedVersion {
+                    path: path.clone(),
+                    version_time: text("versionTime"),
+                    mod_time: text("modTime"),
+                    size: v["size"].as_u64().unwrap_or(0),
+                    deleted,
+                });
+            }
+        }
+        out.sort_by_cached_key(|v| {
+            std::cmp::Reverse(overview::to_unix(&v.version_time).unwrap_or(0))
+        });
+        let total = out.len();
+        out.truncate(VERSIONS_LIMIT);
+        Ok(SavedVersions { items: out, total })
+    })
+    .await
+}
+
+/// Puts a kept version back. What is there now is archived first.
+#[tauri::command]
+async fn restore_version(
+    state: State<'_, Arc<AppState>>,
+    folder_id: String,
+    path: String,
+    version_time: String,
+) -> Result<(), String> {
+    let note = format!("{folder_id}: {path}");
+    with_client(state.inner(), move |c| {
+        c.restore_version(&folder_id, &path, &version_time)
+            .map_err(|e| e.to_string())?;
+        let _ = c.scan(&folder_id);
+        Ok(())
+    })
+    .await
+    .inspect(|_| state.audit("Arquivo recuperado", &note))
 }
 
 /// Names another computer after the person who uses it ("Bruno
@@ -899,6 +1082,7 @@ async fn rename_device(
     device_id: String,
     name: String,
 ) -> Result<String, String> {
+    state.require_unlocked()?;
     if state.workspace().role == Role::Member {
         return Err(
             "num computador do time, os nomes dos computadores são definidos pela central".into(),
@@ -929,9 +1113,22 @@ fn get_workspace(state: State<'_, Arc<AppState>>) -> Workspace {
     state.workspace()
 }
 
+/// Office computers open the app at login: alerts and the activity record
+/// need it running (best effort). The mark remembers it was done, so a later
+/// "off" in Preferences stays off.
+fn start_with_computer(app: &AppHandle, dir: &std::path::Path) {
+    let _ = app.autolaunch().enable();
+    let _ = std::fs::write(dir.join(AUTOSTART_SET), "");
+}
+const AUTOSTART_SET: &str = "autostart-set";
+
 #[tauri::command]
-fn set_role(state: State<'_, Arc<AppState>>, role: Role) -> Result<(), String> {
+fn set_role(app: AppHandle, state: State<'_, Arc<AppState>>, role: Role) -> Result<(), String> {
+    state.require_unlocked()?;
     let dir = state.dir()?;
+    if role != Role::Member && owner_lock::admin_lock().is_some() {
+        return Err("este computador foi protegido pelo administrador do Windows; tire essa proteção antes de mudar o papel (guia do escritório)".into());
+    }
     let mut ws = office::read_workspace(&dir);
     ws.role = role;
     if role != Role::Member {
@@ -941,8 +1138,182 @@ fn set_role(state: State<'_, Arc<AppState>>, role: Role) -> Result<(), String> {
         ws.joining = None;
     }
     office::write_workspace(&dir, &ws)?;
+    if role == Role::Personal {
+        // The password belonged to the team this computer just left.
+        office::write_lock(&dir, None)?;
+    }
+    if role != Role::Personal {
+        start_with_computer(&app, &dir);
+    }
     state.audit("Papel alterado", &format!("{role:?}"));
     Ok(())
+}
+
+/* ---------- owner password (team computers) ---------- */
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LockView {
+    has_password: bool,
+    locked: bool,
+    /// Unix seconds, while unlocked.
+    unlocked_until: Option<u64>,
+    by_admin: bool,
+    can_protect: bool,
+}
+
+fn lock_view(st: &AppState) -> LockView {
+    let found = st.owner_lock();
+    let member = st.workspace().role != Role::Hub;
+    let by_admin = found.as_ref().is_some_and(|(_, admin)| *admin);
+    let left = found
+        .as_ref()
+        .and_then(|(l, _)| lock(&st.session).remaining(&l.verifier, Instant::now()));
+    LockView {
+        has_password: found.is_some(),
+        locked: member && found.is_some() && left.is_none(),
+        unlocked_until: left
+            .filter(|_| member && found.is_some())
+            .map(|d| office::now() + d.as_secs()),
+        by_admin,
+        can_protect: cfg!(windows) && member && found.is_some() && !by_admin,
+    }
+}
+
+#[tauri::command]
+fn get_lock(state: State<'_, Arc<AppState>>) -> LockView {
+    lock_view(&state)
+}
+
+/// Runs a password check off the UI thread. The session stays held while it
+/// hashes, so guesses cannot run in parallel.
+async fn with_session<T: Send + 'static>(
+    state: &Arc<AppState>,
+    f: impl FnOnce(&AppState, &mut owner_lock::Session) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let st = state.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut session = lock(&st.session);
+        f(&st, &mut session)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn unlock(state: State<'_, Arc<AppState>>, password: String) -> Result<LockView, String> {
+    let r = with_session(state.inner(), move |st, session| match st.owner_lock() {
+        Some((l, _)) => session.unlock(&l.verifier, &password, Instant::now()),
+        None => Ok(()),
+    })
+    .await;
+    match r {
+        Ok(()) => state.audit("Desbloqueado com a senha da central", ""),
+        Err(e) => {
+            state.audit("Tentativa de desbloqueio recusada", &e);
+            return Err(e);
+        }
+    }
+    Ok(lock_view(&state))
+}
+
+#[tauri::command]
+fn relock(state: State<'_, Arc<AppState>>) -> LockView {
+    lock(&state.session).relock();
+    lock_view(&state)
+}
+
+/// Creates, changes (`current` is then required) or removes the password
+/// that new invites carry. A team computer only gets it from an invite:
+/// otherwise whoever sits at one without a password could create it.
+#[tauri::command]
+async fn set_owner_password(
+    state: State<'_, Arc<AppState>>,
+    current: Option<String>,
+    password: Option<String>,
+) -> Result<LockView, String> {
+    let dir = state.dir()?;
+    if state.workspace().role == Role::Member {
+        return Err(
+            "num computador do time, a senha vem da central: cole aqui um convite novo".into(),
+        );
+    }
+    let removing = password.is_none();
+    with_session(state.inner(), move |st, session| {
+        if let Some((l, _)) = st.owner_lock() {
+            // Same limit on guesses as unlocking.
+            session.unlock(&l.verifier, &current.unwrap_or_default(), Instant::now())?;
+        }
+        let verifier = password
+            .as_deref()
+            .map(owner_lock::new_verifier)
+            .transpose()?;
+        office::write_lock(&dir, verifier.as_deref())
+    })
+    .await?;
+    state.audit(
+        if removing {
+            "Senha da central removida"
+        } else {
+            "Senha da central definida"
+        },
+        "",
+    );
+    Ok(lock_view(&state))
+}
+
+/// Opens Windows' administrator prompt to put the lock, the program and its
+/// task out of reach of this account (`scripts/protect-windows.ps1`).
+#[tauri::command]
+async fn protect_computer(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state.require_unlocked()?;
+    let dir = state.dir()?;
+    let script = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("scripts")
+        .join("protect-windows.ps1");
+    // Never run as administrator a script this account could have edited.
+    // Real paths on both sides, so a link cannot pass for Program Files.
+    let real = |p: PathBuf| std::fs::canonicalize(p).ok();
+    let inside = match (
+        real(script.clone()),
+        machine::program_files().and_then(real),
+    ) {
+        (Some(s), Some(p)) => s.starts_with(p),
+        _ => false,
+    };
+    if !inside {
+        return Err("o TwinFolders não foi instalado para todos os usuários deste PC. Instale pelo arquivo .msi e tente de novo.".into());
+    }
+    if !script.is_file() {
+        return Err("arquivo de proteção não encontrado; reinstale o TwinFolders".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || service::protect(&script, &dir))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| {
+            format!("o Windows não abriu a janela de administrador, ou ela foi recusada: {e}")
+        })?;
+    // The owner checks next that their own password still opens it.
+    lock(&state.session).relock();
+    state.audit("Proteção do Windows iniciada", "");
+    Ok(())
+}
+
+#[tauri::command]
+fn get_autostart(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, state: State<'_, Arc<AppState>>, on: bool) -> Result<(), String> {
+    if on {
+        return app.autolaunch().enable().map_err(|e| e.to_string());
+    }
+    state.require_unlocked()?;
+    app.autolaunch().disable().map_err(|e| e.to_string())
 }
 
 /// This computer's name as the other side sees it.
@@ -1000,10 +1371,12 @@ async fn create_invite(
             .and_then(|me| me.ips.into_iter().find(|ip| ip.contains('.')))
             .map(|ip| vec![format!("tcp://{ip}:{}", service::DEFAULT_LISTEN_PORT)])
             .unwrap_or_default();
+        // Someone refused before may be the one being invited now.
+        let _ = c.clear_ignored_devices();
         let now = office::now();
         let code = invite::new_code();
         let key = invite::new_key();
-        let inv = invite::Invite::new(
+        let mut inv = invite::Invite::new(
             &my_id,
             &my_device_name(c, &my_id),
             addrs,
@@ -1011,6 +1384,17 @@ async fn create_invite(
             key.clone(),
             now,
         );
+        inv.lock = owner_lock::read(&dir.join(owner_lock::LOCK_FILE)).map(|l| l.verifier);
+        if inv
+            .lock
+            .as_deref()
+            .is_some_and(|l| !owner_lock::valid_verifier(l))
+        {
+            return Err(
+                "o registro da senha do time está danificado; crie a senha de novo em Preferências"
+                    .into(),
+            );
+        }
         let mut list = office::read_invites(&dir);
         list.push(office::InviteRecord {
             code,
@@ -1080,6 +1464,8 @@ struct InvitePreview {
     hub_id: String,
     hub_name: String,
     expires: u64,
+    /// Joining puts the owner's password on this computer.
+    protected: bool,
 }
 
 /// Reads an invite without doing anything, so the person can confirm
@@ -1091,6 +1477,7 @@ fn read_invite(text: String) -> Result<InvitePreview, String> {
         hub_id: inv.hub,
         hub_name: inv.name,
         expires: inv.exp,
+        protected: inv.lock.is_some(),
     })
 }
 
@@ -1098,7 +1485,12 @@ fn read_invite(text: String) -> Result<InvitePreview, String> {
 /// marks this computer as a team member and advertises the invite code in
 /// its name until the central approves it.
 #[tauri::command]
-async fn join_with_invite(state: State<'_, Arc<AppState>>, text: String) -> Result<String, String> {
+async fn join_with_invite(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    text: String,
+) -> Result<String, String> {
+    state.require_unlocked()?;
     let dir = state.dir()?;
     with_client(state.inner(), move |c| {
         let inv = invite::Invite::decode(&text, office::now()).map_err(|e| e.to_string())?;
@@ -1108,7 +1500,16 @@ async fn join_with_invite(state: State<'_, Arc<AppState>>, text: String) -> Resu
                 "este convite foi criado neste computador; use-o no computador do time".into(),
             );
         }
+        if let Some(l) = owner_lock::admin_lock() {
+            if l.hub_id.as_deref() != Some(inv.hub.as_str()) {
+                return Err("o administrador deste computador o ligou a outra central; tire essa proteção antes (guia do escritório)".into());
+            }
+            if inv.lock.as_deref() != Some(l.verifier.as_str()) {
+                return Err("a senha deste computador foi fixada pelo administrador do Windows. Para trocá-la, tire essa proteção antes (guia do escritório)".into());
+            }
+        }
         let before = office::read_workspace(&dir);
+        let lock_before = owner_lock::read(&dir.join(owner_lock::LOCK_FILE));
         let original = match &before.joining {
             Some(j) => j.original_name.clone(),
             None => invite::parse_tag(&my_device_name(c, &my_id)).0,
@@ -1128,11 +1529,19 @@ async fn join_with_invite(state: State<'_, Arc<AppState>>, text: String) -> Resu
             },
         )?;
         let request = || -> Result<(), String> {
+            // The team's password, or none: never one left from other use.
+            office::write_lock(&dir, inv.lock.as_deref())?;
             c.set_device_name(&my_id, &invite::tag_name(&original, &inv.key, &my_id))
                 .map_err(|e| e.to_string())?;
             let known = c.devices().map_err(|e| e.to_string())?;
-            if !known.iter().any(|d| d.device_id == inv.hub) {
-                let addr = inv.addrs.first().cloned().unwrap_or_default();
+            let addr = inv.addrs.first().cloned().unwrap_or_default();
+            if known.iter().any(|d| d.device_id == inv.hub) {
+                // A newer invite may bring an address the first one lacked.
+                if !addr.is_empty() {
+                    c.add_device_address(&inv.hub, &addr)
+                        .map_err(|e| e.to_string())?;
+                }
+            } else {
                 twinfolders_core::peer::add_peer(
                     c,
                     &inv.hub,
@@ -1146,12 +1555,17 @@ async fn join_with_invite(state: State<'_, Arc<AppState>>, text: String) -> Resu
         };
         if let Err(e) = request() {
             let _ = office::write_workspace(&dir, &before);
+            let _ = office::write_lock(&dir, lock_before.as_ref().map(|l| l.verifier.as_str()));
             return Err(e);
         }
+        start_with_computer(&app, &dir);
         Ok(inv.name)
     })
     .await
-    .inspect(|r| state.audit("Entrou no time", &format!("central {r}")))
+    .inspect(|r| {
+        lock(&state.session).relock();
+        state.audit("Entrou no time", &format!("central {r}"))
+    })
 }
 
 /// Puts this computer's real name back once it no longer needs to show the
@@ -1171,7 +1585,11 @@ fn finish_join(st: &AppState, c: &SyncthingClient, ov: &Overview) {
     }
 }
 
-/// Accepts a folder offered by a paired device, stored at `path` here.
+/// Accepts a folder offered by a paired device. `path` is the place the
+/// person picked: the folder gets its own directory there. `use_existing`
+/// accepts one that already has files (a replaced computer); they go to
+/// everyone who has the folder, so a team computer needs the password.
+/// Returns where it was stored.
 #[tauri::command]
 async fn accept_folder(
     state: State<'_, Arc<AppState>>,
@@ -1179,7 +1597,11 @@ async fn accept_folder(
     offered_by: String,
     label: String,
     path: String,
-) -> Result<(), String> {
+    use_existing: bool,
+) -> Result<String, String> {
+    if use_existing {
+        state.require_unlocked()?;
+    }
     let note = format!("\"{label}\" de {}", short(&offered_by));
     office::member_guard(&state.workspace(), &[&offered_by])?;
     with_client(state.inner(), move |c| {
@@ -1190,8 +1612,14 @@ async fn accept_folder(
             label,
             time: String::new(),
         };
-        pairing::accept_folder(c, &offer, &local_id, std::path::Path::new(&path))
-            .map(|_| ())
+        let name = if offer.label.is_empty() {
+            &offer.folder_id
+        } else {
+            &offer.label
+        };
+        let dir = pairing::accept_dir(std::path::Path::new(&path), name);
+        pairing::accept_folder(c, &offer, &local_id, &dir, use_existing)
+            .map(|_| dir.display().to_string())
             .map_err(|e| e.to_string())
     })
     .await
@@ -1201,6 +1629,7 @@ async fn accept_folder(
 /// Stops syncing a folder. Files on disk are kept.
 #[tauri::command]
 async fn remove_folder(state: State<'_, Arc<AppState>>, folder_id: String) -> Result<(), String> {
+    state.require_unlocked()?;
     let note = folder_id.clone();
     with_client(state.inner(), move |c| {
         c.remove_folder(&folder_id).map_err(|e| e.to_string())
@@ -1216,6 +1645,10 @@ async fn set_folder_paused(
     folder_id: String,
     paused: bool,
 ) -> Result<(), String> {
+    // Resuming is always welcome; pausing stops the owner's copy.
+    if paused {
+        state.require_unlocked()?;
+    }
     let note = folder_id.clone();
     with_client(state.inner(), move |c| {
         c.set_folder_paused(&folder_id, paused)
@@ -1232,6 +1665,27 @@ async fn set_folder_paused(
             &note,
         )
     })
+}
+
+/// The files of a folder that failed, with Syncthing's reason for each.
+#[tauri::command]
+async fn get_folder_errors(
+    state: State<'_, Arc<AppState>>,
+    folder_id: String,
+) -> Result<Vec<FileError>, String> {
+    with_client(state.inner(), move |c| {
+        c.folder_errors(&folder_id).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Tries a folder again now, after the person fixed what was wrong.
+#[tauri::command]
+async fn retry_folder(state: State<'_, Arc<AppState>>, folder_id: String) -> Result<(), String> {
+    with_client(state.inner(), move |c| {
+        c.retry_folder(&folder_id).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// Opens a synced folder in Finder / Explorer. The path comes from
@@ -1279,6 +1733,7 @@ async fn set_ignores(
     folder_id: String,
     text: String,
 ) -> Result<Ignores, String> {
+    state.require_unlocked()?;
     with_client(state.inner(), move |c| {
         let lines: Vec<&str> = text.lines().collect();
         c.set_ignores(&folder_id, &lines).map_err(|e| e.to_string())
@@ -1335,6 +1790,7 @@ async fn set_versioning(
     folder_id: String,
     choice: Choice,
 ) -> Result<(), String> {
+    state.require_unlocked()?;
     let note = folder_id.clone();
     with_client(state.inner(), move |c| {
         let cur = c.folder(&folder_id).map_err(|e| e.to_string())?.versioning;
@@ -1476,10 +1932,10 @@ fn watch_activity(app: AppHandle, st: Arc<AppState>) {
     std::thread::spawn(move || {
         let Ok(dir) = st.dir() else { return };
         let path = dir.join("activity.jsonl");
-        let mut seen: std::collections::HashSet<String> = activity::read(&path)
-            .iter()
-            .map(activity::Entry::key)
-            .collect();
+        let old = activity::read(&path);
+        st.note_changes(&old);
+        let mut seen: std::collections::HashSet<String> =
+            old.iter().map(activity::Entry::key).collect();
         loop {
             let Ok(client) = connect() else {
                 std::thread::sleep(Duration::from_secs(5));
@@ -1494,6 +1950,7 @@ fn watch_activity(app: AppHandle, st: Arc<AppState>) {
                         }
                         let entries: Vec<activity::Entry> =
                             evs.iter().filter_map(activity::from_event).collect();
+                        st.note_changes(&entries);
                         if matches!(activity::append(&path, &entries, &mut seen), Ok(n) if n > 0) {
                             let _ = app.emit("activity-changed", ());
                         }
@@ -1503,6 +1960,57 @@ fn watch_activity(app: AppHandle, st: Arc<AppState>) {
                         break;
                     }
                 }
+            }
+        }
+    });
+}
+
+/// Once a minute: tells about problems and requests without the window open,
+/// and shows how many there are on the tray icon.
+fn watch_alerts(app: AppHandle, st: Arc<AppState>) {
+    std::thread::spawn(move || {
+        let Ok(dir) = st.dir() else { return };
+        let mut announced = alerts::read_announced(&dir);
+        let mut saved: Option<(Instant, Vec<String>)> = None;
+        let mut previous = BTreeSet::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(60));
+            let Snapshot::Ok { overview } = snapshot(&st) else {
+                continue;
+            };
+            let recent = activity::read(&dir.join("activity.jsonl"));
+            let at = office::now() as i64;
+            let now = alerts::build(&overview, &st.workspace(), &recent, at);
+            let texts = alerts::due(&now, &previous, &mut announced, at);
+            // The times move on every check: written hourly is enough.
+            let keys: Vec<String> = announced.keys().cloned().collect();
+            if saved
+                .as_ref()
+                .is_none_or(|(t, k)| *k != keys || t.elapsed() > Duration::from_secs(3600))
+            {
+                alerts::write_announced(&dir, &announced);
+                saved = Some((Instant::now(), keys));
+            }
+            previous = now.keys().cloned().collect();
+            if let Some(first) = texts.first() {
+                let body = match texts.len() {
+                    1 => first.clone(),
+                    n => format!("{first} E mais {}.", n - 1),
+                };
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title("TwinFolders")
+                    .body(clean_text(&body, 240))
+                    .show();
+            }
+            if let Some(tray) = app.tray_by_id("main") {
+                let tip = match now.len() {
+                    0 => "TwinFolders".to_string(),
+                    1 => "TwinFolders: 1 aviso".to_string(),
+                    n => format!("TwinFolders: {n} avisos"),
+                };
+                let _ = tray.set_tooltip(Some(tip));
             }
         }
     });
@@ -1547,9 +2055,59 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// The Mac's menu bar. Tauri's default has a Quit that cannot be refused;
+/// this one goes through the same check as the tray's.
+#[cfg(target_os = "macos")]
+fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    use tauri::menu::{PredefinedMenuItem as P, Submenu};
+    let quit = MenuItem::with_id(app, "quit", "Sair do TwinFolders", true, Some("Cmd+Q"))?;
+    Menu::with_items(
+        app,
+        &[
+            &Submenu::with_items(
+                app,
+                "TwinFolders",
+                true,
+                &[
+                    &P::hide(app, Some("Ocultar TwinFolders"))?,
+                    &P::hide_others(app, Some("Ocultar outros"))?,
+                    &P::separator(app)?,
+                    &quit,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Editar",
+                true,
+                &[
+                    &P::undo(app, Some("Desfazer"))?,
+                    &P::redo(app, Some("Refazer"))?,
+                    &P::separator(app)?,
+                    &P::cut(app, Some("Recortar"))?,
+                    &P::copy(app, Some("Copiar"))?,
+                    &P::paste(app, Some("Colar"))?,
+                    &P::select_all(app, Some("Selecionar tudo"))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Janela",
+                true,
+                &[
+                    &P::minimize(app, Some("Minimizar"))?,
+                    &P::close_window(app, Some("Fechar janela"))?,
+                ],
+            )?,
+        ],
+    )
+}
+
 fn main() {
     let state = Arc::new(AppState::default());
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(app_menu);
+    builder
         // Must be first: a second launch focuses the running instance.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app)
@@ -1559,6 +2117,16 @@ fn main() {
             Some(vec!["--minimized"]),
         ))
         .manage(state.clone())
+        // Tray icon and, on the Mac, the menu bar.
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "open" => show_main(app),
+            "quit" if app.state::<Arc<AppState>>().is_locked() => {
+                show_main(app);
+                let _ = app.emit("lock-needed", ());
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
@@ -1578,9 +2146,20 @@ fn main() {
             share_folder,
             set_folder_peers,
             remove_device,
+            refuse_device,
+            get_former_devices,
+            list_versions,
+            restore_version,
             rename_device,
             get_workspace,
             set_role,
+            get_lock,
+            unlock,
+            relock,
+            set_owner_password,
+            protect_computer,
+            get_autostart,
+            set_autostart,
             create_invite,
             list_invites,
             cancel_invite,
@@ -1594,6 +2173,8 @@ fn main() {
             set_folder_paused,
             reveal_folder,
             reveal_file,
+            get_folder_errors,
+            retry_folder,
             get_ignores,
             set_ignores,
             list_conflicts,
@@ -1603,6 +2184,13 @@ fn main() {
         ])
         .setup(move |app| {
             *lock(&state.config_dir) = app.path().app_config_dir().ok();
+            if let Ok(dir) = state.dir() {
+                office::ensure_copy(&dir);
+                // Office computers set up before this version.
+                if state.workspace().role != Role::Personal && !dir.join(AUTOSTART_SET).exists() {
+                    start_with_computer(app.handle(), &dir);
+                }
+            }
             let open = MenuItem::with_id(app, "open", "Abrir painel", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Sair do TwinFolders", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
@@ -1613,11 +2201,6 @@ fn main() {
                 .tooltip("TwinFolders")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, e| match e.id.as_ref() {
-                    "open" => show_main(app),
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
                 .on_tray_icon_event(|tray, e| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
@@ -1635,6 +2218,7 @@ fn main() {
                     let _ = w.hide();
                 }
             }
+            watch_alerts(app.handle().clone(), state.clone());
             watch_events(app.handle().clone());
             watch_conflicts(app.handle().clone(), state.clone());
             watch_activity(app.handle().clone(), state.clone());

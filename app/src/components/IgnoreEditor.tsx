@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import type { FolderView, Ignores } from "../types";
 import { Modal } from "./Modal";
 import { AnimatePresence, motion } from "motion/react";
@@ -38,7 +38,7 @@ export function IgnoreEditor({ folder, onClose }: { folder: FolderView; onClose:
   };
 
   return (
-    <Modal title={`Arquivos ignorados em ${folder.label}`} onClose={onClose}>
+    <Modal title={`Arquivos ignorados em “${folder.label}”`} onClose={onClose}>
       <div className="form">
         <p className="modal-intro">
           O que combinar com estas regras fica só neste computador: não vai para o outro nem é apagado lá.

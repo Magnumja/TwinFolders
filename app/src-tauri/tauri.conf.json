@@ -35,6 +35,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": {
+      "../../scripts/protect-windows.ps1": "scripts/protect-windows.ps1",
+      "../../scripts/remote-desktop-windows.ps1": "scripts/remote-desktop-windows.ps1",
+      "../../scripts/ssh-setup-windows.ps1": "scripts/ssh-setup-windows.ps1",
+      "../../scripts/ssh-setup-mac.sh": "scripts/ssh-setup-mac.sh"
+    },
     "macOS": {
       "signingIdentity": "-",
       "minimumSystemVersion": "11.0"

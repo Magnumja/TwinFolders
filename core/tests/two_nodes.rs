@@ -324,3 +324,126 @@ fn disk_events_record_who_changed_what() {
         "local change on mac: {local:?}"
     );
 }
+
+/// A deletion that cannot be applied (the folder still holds an ignored file)
+/// is reported file by file while the rest syncs, and clears once fixed.
+#[test]
+fn failed_files_are_listed_and_clear_after_a_retry() {
+    let Some(bin) = require_syncthing() else {
+        return;
+    };
+    let p = setup_pair(&bin, "file-errors");
+    let (src, dst) = (p.a.folder_path(), p.b.folder_path());
+    p.b.client.set_ignores(FOLDER_ID, &["local.txt"]).unwrap();
+    fs::create_dir_all(src.join("velho")).unwrap();
+    fs::write(src.join("velho/a.txt"), "a").unwrap();
+    wait_until(Duration::from_secs(60), "file on b", || {
+        dst.join("velho/a.txt").exists()
+    });
+    wait_idle(&p.b);
+    fs::write(dst.join("velho/local.txt"), "only here").unwrap();
+    fs::remove_dir_all(src.join("velho")).unwrap();
+
+    let errors = || p.b.client.folder_errors(FOLDER_ID).unwrap_or_default();
+    wait_until(Duration::from_secs(90), "error listed", || {
+        !errors().is_empty()
+    });
+    let e = errors();
+    println!("syncthing said: {e:?}");
+    assert_eq!(e[0].path, "velho");
+    assert!(dst.join("velho/local.txt").exists());
+
+    fs::remove_file(dst.join("velho/local.txt")).unwrap();
+    p.b.client.retry_folder(FOLDER_ID).unwrap();
+    let t = Instant::now();
+    wait_until(
+        Duration::from_secs(45),
+        "error cleared before the 60 s back-off",
+        || errors().is_empty() && !dst.join("velho").exists(),
+    );
+    println!("cleared after {:?}", t.elapsed());
+}
+
+/// Syncthing stops a folder whose marker vanished (disk not mounted, folder
+/// moved): the reason must reach the app, and a retry recovers it.
+#[test]
+fn a_folder_without_its_marker_stops_and_recovers() {
+    let Some(bin) = require_syncthing() else {
+        return;
+    };
+    let p = setup_pair(&bin, "marker");
+    wait_idle(&p.b);
+    let marker = p.b.folder_path().join(".stfolder");
+    let away = p.root.join("stfolder-away");
+    fs::rename(&marker, &away).unwrap();
+    let _ = p.b.client.scan(FOLDER_ID);
+    let status = || p.b.client.folder_status(FOLDER_ID).unwrap();
+    wait_until(Duration::from_secs(60), "folder stopped", || {
+        status().state == "error"
+    });
+    let reason = status().error.unwrap_or_default();
+    println!("syncthing said: {reason}");
+    assert!(reason.contains("folder marker missing"), "{reason}");
+
+    fs::rename(&away, &marker).unwrap();
+    p.b.client.retry_folder(FOLDER_ID).unwrap();
+    wait_idle(&p.b);
+}
+
+/// What the office screens rely on: a folder paused on the other computer
+/// reads as paused, a deleted file can be put back from this computer, and
+/// a disconnected computer that is ignored stops asking to connect.
+#[test]
+fn paused_peer_restore_and_ignored_device() {
+    let Some(bin) = require_syncthing() else {
+        return;
+    };
+    let p = setup_pair(&bin, "office");
+    let there = p.a.folder_path().join("contrato çã.txt");
+    let here = p.b.folder_path().join("contrato çã.txt");
+    fs::write(&there, "v1").unwrap();
+    p.a.client.scan(FOLDER_ID).unwrap();
+    wait_until(Duration::from_secs(120), "file arrived", || {
+        read(&here).as_deref() == Some("v1")
+    });
+    fs::remove_file(&there).unwrap();
+    p.a.client.scan(FOLDER_ID).unwrap();
+    wait_until(Duration::from_secs(120), "deletion arrived", || {
+        !here.exists()
+    });
+    let versions = p.b.client.folder_versions(FOLDER_ID).unwrap();
+    let time = versions["contrato çã.txt"][0]["versionTime"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    p.b.client
+        .restore_version(FOLDER_ID, "contrato çã.txt", &time)
+        .unwrap();
+    assert_eq!(read(&here).as_deref(), Some("v1"));
+    assert!(p
+        .b
+        .client
+        .restore_version(FOLDER_ID, "nada.txt", &time)
+        .is_err());
+
+    p.b.client.set_folder_paused(FOLDER_ID, true).unwrap();
+    wait_until(Duration::from_secs(60), "peer shown as paused", || {
+        twinfolders_core::overview::collect(&p.a.client, None)
+            .is_ok_and(|(o, _)| o.folders[0].peers[0].paused)
+    });
+
+    twinfolders_core::pairing::remove_device(&p.a.client, &p.b.id).unwrap();
+    wait_until(Duration::from_secs(90), "asks to connect again", || {
+        p.a.client.pending_devices().is_ok_and(|l| l.len() == 1)
+    });
+    p.a.client.ignore_device(&p.b.id, "windows").unwrap();
+    wait_until(Duration::from_secs(30), "request gone", || {
+        p.a.client.pending_devices().is_ok_and(|l| l.is_empty())
+    });
+    p.a.client.clear_ignored_devices().unwrap();
+    wait_until(
+        Duration::from_secs(90),
+        "asks again after an invite",
+        || p.a.client.pending_devices().is_ok_and(|l| l.len() == 1),
+    );
+}

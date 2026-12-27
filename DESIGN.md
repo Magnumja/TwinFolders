@@ -14,6 +14,9 @@ Guia da interface em `app/src`. Os valores ficam em `app/src/styles.css`; aqui f
 - **Mapa** (`LinkMap`): este computador ligado a cada outro por um cabo duplo, azul (daqui) e verde (de lá). Tracejado = sem ligação.
 - **Matriz** (`FoldersTable`): pastas nas linhas, computadores nas colunas. Com mais de 4 computadores, ou em janela estreita, as colunas viram um resumo ("2 de 3 em dia").
 - **Faixas de horário** (`WorkLanes`): todas as pessoas no mesmo eixo de horas, para comparar de relance.
+- **Erro de pasta** (`FolderProblem`): diz o que houve, quais arquivos e o que fazer. "Parou" só quando a pasta inteira parou; motivo que o app não conhece aparece com o texto original.
+- **Senha da central** (`Lock`, `OwnerPassword`): num computador do time protegido, a senha é pedida antes de abrir a ação, nunca no fim de um formulário. Ver, abrir arquivos, aceitar pastas e retomar são livres.
+- **Recuperar arquivo** (`RecoverFiles`): o que este computador guarda do que os outros apagaram ou trocaram, com os apagados primeiro.
 - **Conflito**: as duas versões lado a lado, cada uma com sua ação; "Manter as duas" é o caminho seguro e o botão principal.
 
 ## Cor
@@ -34,4 +37,4 @@ Frases curtas, em português, na voz ativa. Sem rótulos em MAIÚSCULAS, sem "·
 
 ## Conferir no navegador
 
-`npm run dev` e abrir `/?demo=hub&state=ok`. Papéis: `personal`, `hub`, `member`. Estados: `ok`, `syncing`, `waiting`, `paused`, `offline`, `error`, `conflict`, `pending`, `empty`, `joining`, `first` e outros. `&long=1` testa nomes longos.
+`npm run dev` e abrir `/?demo=hub&state=ok`. Papéis: `personal`, `hub`, `member`. Estados: `ok`, `syncing`, `waiting`, `paused`, `offline`, `error`, `stopped`, `conflict`, `pending`, `empty`, `joining`, `first`, `silent` (sem contato há dias), `stalled` (parou num computador, pausada em outro) e outros; a lista completa está em `app/src/dev/demo.ts`. `&long=1` testa nomes longos. `&lock=on|off` liga ou desliga a senha da central: o computador do time começa protegido (senha `demo1234`), a central começa sem senha.

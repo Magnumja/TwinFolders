@@ -3,7 +3,9 @@
 Os instaladores são gerados pelo GitHub Actions (`.github/workflows/release.yml`):
 
 - **Mac:** `.dmg` universal (Apple Silicon e Intel), macOS 11 ou mais novo.
-- **Windows:** `.msi` e `-setup.exe` (x64).
+- **Windows** (x64), dois instaladores:
+  - `.msi`: instala em `C:\Program Files`, para todas as contas do PC, e pede administrador para instalar e remover. **É o dos computadores de escritório**: `protect-windows.ps1` só aceita esse tipo de instalação.
+  - `-setup.exe`: instala só para a conta atual, sem administrador (o padrão do Tauri, `installMode: currentUser`). Para uso pessoal.
 
 ## Passo a passo
 

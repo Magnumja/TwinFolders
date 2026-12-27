@@ -1,6 +1,7 @@
 "use client";
 import type { DeviceView, FolderView } from "../types";
 import { relativeTime } from "../lib/format";
+import { errorLine } from "../lib/problem";
 import { hereCell, peerCell, peerStatus, reachAnswer } from "../lib/team";
 import { Modal } from "./Modal";
 import { Mark } from "./ui";
@@ -8,7 +9,7 @@ import { Mark } from "./ui";
 /** This computer's side of the folder: same state as the table, plus what it means. */
 function localDetail(f: FolderView): string {
   const c = hereCell(f);
-  if (f.health.kind === "error") return f.health.message;
+  if (f.health.kind === "error") return `${errorLine(f.health)}.`;
   if (c.kind === "paused") return "Nada é enviado nem recebido até você retomar.";
   if (f.health.kind === "scanning") return "Conferindo o que mudou nesta pasta.";
   if (c.kind === "busy") return "Recebendo mudanças feitas em outro computador.";

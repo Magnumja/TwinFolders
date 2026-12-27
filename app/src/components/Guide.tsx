@@ -1,8 +1,8 @@
 "use client";
 import { useState, type ReactNode } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import { AnimatePresence, motion } from "motion/react";
-import type { Overview, View } from "../types";
+import type { Overview, Role, View } from "../types";
 import { idGroups, looksLikeId, pairingStage, type PairingStage } from "../lib/pairing";
 import { shortId } from "../lib/format";
 import { parseInviteTag } from "../lib/invite";
@@ -10,6 +10,7 @@ import { motionTokens } from "../lib/motion-tokens";
 import { useToast } from "./Toasts";
 import { IconCopy, IconPlus, Tabs } from "./ui";
 import { JoinInvite } from "./Invite";
+import { useRole } from "./Team";
 
 function CopyId({ id, label = "Copiar o ID deste computador" }: { id: string; label?: string }) {
   const [copied, setCopied] = useState(false);
@@ -244,10 +245,52 @@ export function ConnectGuide({ overview, onChanged, onAddFolder, go }: { overvie
 
 /* ---------- "Como funciona" ---------- */
 
-const FAQ: { q: string; a: ReactNode }[] = [
+/** Without `roles`, the answer holds for the owner's computers (personal and central). */
+const OWNER: Role[] = ["personal", "hub"];
+const FAQ: { q: string; a: ReactNode; roles?: Role[] }[] = [
+  {
+    q: "Quem vê meus arquivos?",
+    a: "A central do escritório e os computadores com quem ela compartilha a mesma pasta. Eles também veem quem alterou cada arquivo, e quando. O TwinFolders não mostra a eles mais nada deste computador. Abrir a tela daqui é outro recurso, o acesso remoto, e só funciona se o escritório o preparou.",
+    roles: ["member"],
+  },
+  {
+    q: "Preciso deixar alguma coisa aberta?",
+    a: "Não. As pastas sincronizam em segundo plano sempre que este computador está ligado e com rede. O TwinFolders fica só como um ícone na barra, para avisar se algo parar.",
+    roles: ["member"],
+  },
+  {
+    q: "Apaguei um arquivo sem querer",
+    a: "Avise logo quem cuida da central: o que você apaga aqui fica guardado por um tempo nos outros computadores. Se foi outra pessoa que apagou, tente aqui mesmo: em Pastas, no menu ⋯ da pasta, escolha Recuperar arquivo….",
+    roles: ["member"],
+  },
+  {
+    q: "Apareceu um aviso. O que faço?",
+    a: "O aviso diz qual pasta ou computador tem um problema. Se for uma pasta esperando por você, abra Pendências e escolha onde guardá-la. Nos outros casos, chame quem cuida da central.",
+    roles: ["member"],
+  },
+  {
+    q: "Por que o TwinFolders pede uma senha?",
+    a: "Porque a central protege este computador. Pausar ou parar uma pasta, mudar as preferências e fechar o TwinFolders pedem a senha de quem cuida dela. Abrir e editar seus arquivos nunca pede.",
+    roles: ["member"],
+  },
+  {
+    q: "A central precisa ficar ligada?",
+    a: "Sim, ligada e acordada. Os computadores do time só falam com ela: enquanto a central está desligada ou dormindo, a mudança de um não chega aos outros. Tudo segue sozinho quando ela volta.",
+    roles: ["hub"],
+  },
+  {
+    q: "Um funcionário saiu. O que faço?",
+    a: "Em Computadores, no menu ⋯ do computador dele, escolha Desconectar. Ele para de receber mudanças, mas os arquivos que já estão lá continuam lá: apague-os no próprio computador. Se ele estava no seu Tailscale, tire-o de lá também.",
+    roles: ["hub"],
+  },
+  {
+    q: "Como troco o computador de alguém?",
+    a: "Gere um convite para o computador novo, com as mesmas pastas, e aprove a entrada em Pendências. Quando as pastas estiverem em dia nele, desconecte o antigo. Se os arquivos já foram copiados para o novo, escolha esse local ao aceitar a pasta e use Usar esta pasta mesmo assim.",
+    roles: ["hub"],
+  },
   {
     q: "Meu outro computador não aparece",
-    a: "Confira se o TwinFolders está aberto nele e se os dois estão na mesma rede (ou no Tailscale, quando longe). Na primeira vez, o pedido ainda precisa ser aprovado em Pendências no outro computador — ou pela central, num escritório. Esta tela muda sozinha quando ele se conectar.",
+    a: "Confira se o TwinFolders está aberto nele e se os dois estão na mesma rede (ou no Tailscale, quando longe). Na primeira vez, o pedido ainda precisa ser aprovado em Pendências no outro computador (ou pela central, num escritório). Esta tela muda sozinha quando ele se conectar.",
   },
   {
     q: "Onde colo o convite?",
@@ -259,7 +302,7 @@ const FAQ: { q: string; a: ReactNode }[] = [
   },
   {
     q: "Como escolho entre duas versões?",
-    a: "Em Pendências, cada arquivo mostra a versão atual e a cópia lado a lado, com tamanho, data e de qual computador veio. Manter a atual descarta a cópia; Usar a cópia troca a atual por ela; Manter as duas guarda as duas. A versão descartada fica no histórico de versões da pasta.",
+    a: "Em Pendências, cada arquivo mostra a versão atual e a outra lado a lado, com tamanho e data. Manter a atual descarta a outra; Usar a outra troca a atual por ela; Manter as duas guarda as duas. A versão descartada fica no histórico de versões da pasta.",
   },
   {
     q: "Os dois computadores precisam estar ligados?",
@@ -267,11 +310,12 @@ const FAQ: { q: string; a: ReactNode }[] = [
   },
   {
     q: "E se eu mudar o mesmo arquivo nos dois?",
-    a: "O TwinFolders guarda as duas versões e pergunta em Pendências qual manter: a atual, a cópia ou as duas.",
+    a: "O TwinFolders guarda as duas versões e pergunta em Pendências qual manter: a atual, a outra ou as duas.",
+    roles: ["personal", "hub", "member"],
   },
   {
     q: "Apagar aqui apaga lá?",
-    a: "Sim, a pasta fica igual nos dois. Com o histórico de versões ligado (Pastas, menu ⋯, Histórico de versões), o arquivo apagado fica guardado por um tempo na pasta oculta .stversions.",
+    a: "Sim, a pasta fica igual nos dois. Com o histórico de versões ligado, os outros computadores guardam o arquivo apagado por um tempo: num deles, em Pastas, menu ⋯ da pasta, escolha Recuperar arquivo….",
   },
   {
     q: "Isso é um backup?",
@@ -280,6 +324,12 @@ const FAQ: { q: string; a: ReactNode }[] = [
   {
     q: "Quem mais consegue ver meus arquivos?",
     a: "Ninguém. Só computadores que você aprovou se conectam, e a conexão é criptografada de ponta a ponta.",
+    roles: ["personal"],
+  },
+  {
+    q: "Quem consegue ver os arquivos?",
+    a: "Você e os computadores do time com quem você compartilha cada pasta. Eles também veem quem alterou cada arquivo dela. Só computadores que você aprovou se conectam, e a conexão é criptografada de ponta a ponta.",
+    roles: ["hub"],
   },
   {
     q: "Como deixo uma pasta de fora por um tempo?",
@@ -287,39 +337,62 @@ const FAQ: { q: string; a: ReactNode }[] = [
   },
 ];
 
+type HelpStep = { title: string; text: string; link?: { to: View; label: string } };
+const FIRST_STEPS: Record<Role, { sub: string; steps: HelpStep[] }> = {
+  personal: {
+    sub: "O TwinFolders mantém as mesmas pastas iguais em dois computadores seus, sem passar por nenhuma nuvem.",
+    steps: [
+      { title: "Conecte os dois computadores", text: "Cole o ID de um no outro e aprove o pedido. Só uma vez.", link: { to: "computers", label: "Ir para Computadores" } },
+      { title: "Escolha as pastas", text: "Adicione uma pasta aqui; o outro computador aceita e escolhe onde guardar.", link: { to: "folders", label: "Ir para Pastas" } },
+      { title: "Use normalmente", text: "Edite, crie e apague arquivos como sempre. As mudanças aparecem no outro em segundos." },
+    ],
+  },
+  hub: {
+    sub: "O TwinFolders mantém as pastas do escritório iguais nesta central e nos computadores do time, sem passar por nenhuma nuvem.",
+    steps: [
+      { title: "Escolha as pastas", text: "Adicione aqui as pastas do escritório.", link: { to: "folders", label: "Ir para Pastas" } },
+      { title: "Convide os computadores", text: "Gere um convite para cada um, marque as pastas que ele recebe e aprove a entrada.", link: { to: "computers", label: "Ir para Computadores" } },
+      { title: "Deixe a central ligada", text: "As mudanças de cada computador passam por ela para chegar aos outros." },
+    ],
+  },
+  member: {
+    sub: "O TwinFolders mantém as pastas do escritório iguais neste computador e na central, sem passar por nenhuma nuvem.",
+    steps: [
+      { title: "Aceite as pastas", text: "A central oferece cada pasta e você escolhe onde guardar.", link: { to: "pending", label: "Ir para Pendências" } },
+      { title: "Use normalmente", text: "Edite, crie e apague arquivos como sempre, dentro dessas pastas." },
+      { title: "Precisa de algo?", text: "Fale com quem cuida da central: ela decide as pastas e os computadores." },
+    ],
+  },
+};
+
 export function HelpView({ go }: { go: (v: View) => void }) {
+  const role = useRole();
+  const first = FIRST_STEPS[role];
   return (
     <div className="view help">
       <header className="hero">
         <div className="grow">
           <h1>Como funciona</h1>
-          <p className="hero-sub">O TwinFolders mantém as mesmas pastas iguais em dois computadores seus, sem passar por nenhuma nuvem.</p>
+          <p className="hero-sub">{first.sub}</p>
         </div>
       </header>
 
       <section className="help-flow">
         <h2>Em três passos</h2>
         <ol className="flow">
-          <li>
-            <strong>Conecte os dois computadores</strong>
-            <span>Cole o ID de um no outro e aprove o pedido. Só uma vez.</span>
-            <button className="inline-link" onClick={() => go("computers")}>Ir para Computadores</button>
-          </li>
-          <li>
-            <strong>Escolha as pastas</strong>
-            <span>Adicione uma pasta aqui; o outro computador aceita e escolhe onde guardar.</span>
-            <button className="inline-link" onClick={() => go("folders")}>Ir para Pastas</button>
-          </li>
-          <li>
-            <strong>Use normalmente</strong>
-            <span>Edite, crie e apague arquivos como sempre. As mudanças aparecem no outro em segundos.</span>
-          </li>
+          {first.steps.map((x) => (
+            <li key={x.title}>
+              <strong>{x.title}</strong>
+              <span>{x.text}</span>
+              {x.link && <button className="inline-link" onClick={() => go(x.link!.to)}>{x.link.label}</button>}
+            </li>
+          ))}
         </ol>
       </section>
 
       <section className="faq">
         <h2>Dúvidas comuns</h2>
-        {FAQ.map((f) => (
+        {FAQ.filter((f) => (f.roles ?? OWNER).includes(role)).map((f) => (
           <details key={f.q}>
             <summary>{f.q}</summary>
             <p>{f.a}</p>

@@ -26,12 +26,34 @@ export function foldersByDevice(o: Overview): Map<string, FolderView[]> {
   return m;
 }
 
+/** From here on, an offline computer is a warning, not a normal wait (same limit as alerts.rs). */
+export const SILENT_DAYS = 3;
+
+/** Whole days without contact; 0 while connected, seen in the last day or never seen. */
+export function silentDays(d: DeviceView, now = Date.now()): number {
+  if (d.connected || !d.lastSeen) return 0;
+  return Math.max(0, Math.floor((now - Date.parse(d.lastSeen)) / 86_400_000)) || 0;
+}
+
+/** A computer that is on but receives nothing until someone goes there. */
+export function stuckText(p: PeerProgress): { short: string; detail: string } | null {
+  if (!p.connected || !p.accepted) return null;
+  if (p.paused) return { short: "Pausada lá", detail: "A pasta foi pausada nesse computador. Retome nele." };
+  if (!p.stalled) return null;
+  return {
+    short: p.completion === null ? "Parou de avançar" : `Parou em ${Math.floor(p.completion)}%`,
+    detail: "Pode ser disco cheio ou arquivo aberto. Abra o TwinFolders nesse computador para ver o motivo.",
+  };
+}
+
 /**
- * Why a computer has not confirmed the latest version of a folder:
- * receiving now, offline (a normal wait), has not accepted the folder yet, or
- * unknown (Syncthing gave no answer: never treated as received).
+ * Why a computer has not confirmed the latest version of a folder, the most
+ * serious first: stuck or paused there (someone has to go there), offline (a
+ * normal wait), has not accepted the folder yet, unknown (Syncthing gave no
+ * answer: never treated as received), or receiving now.
  */
-export type BehindWhy = "sending" | "offline" | "notAccepted" | "unknown";
+const WHY = ["stalled", "paused", "offline", "notAccepted", "unknown", "sending"] as const;
+export type BehindWhy = (typeof WHY)[number];
 export interface Behind {
   name: string;
   why: BehindWhy;
@@ -41,6 +63,8 @@ function behindOf(p: PeerProgress): Behind | null {
   const name = p.name || shortId(p.deviceId);
   if (!p.connected) return { name, why: "offline" };
   if (!p.accepted) return { name, why: "notAccepted" };
+  if (p.paused) return { name, why: "paused" };
+  if (p.stalled) return { name, why: "stalled" };
   if (p.completion === null) return { name, why: "unknown" };
   return p.completion < 100 ? { name, why: "sending" } : null;
 }
@@ -55,14 +79,15 @@ export function folderReach(f: FolderView): { total: number; behind: Behind[] } 
   return { total: f.peers.length, behind };
 }
 
-/** Computers missing something in any active (non-paused) folder, once each. */
+/** Computers missing something in any active (non-paused) folder, once each, with the most serious reason. */
 export function behindComputers(o: Overview): Behind[] {
   const m = new Map<string, Behind>();
   for (const f of o.folders) {
     if (f.health.kind === "paused") continue;
     for (const p of f.peers) {
       const b = behindOf(p);
-      if (b) m.set(p.deviceId, b);
+      const had = m.get(p.deviceId);
+      if (b && (!had || WHY.indexOf(b.why) < WHY.indexOf(had.why))) m.set(p.deviceId, b);
     }
   }
   return [...m.values()];
@@ -74,7 +99,6 @@ export function namesList(names: string[]): string {
   return `${names.slice(0, 2).join(", ")} e mais ${names.length - 2}`;
 }
 
-/** The reach line under a folder that is up to date here but not everywhere. */
 /** The names in `behind` with one reason. */
 export function namesWhy(behind: Behind[], why: BehindWhy): string[] {
   return behind.filter((b) => b.why === why).map((b) => b.name);
@@ -91,6 +115,10 @@ export function reachText(behind: Behind[]): string {
   const parts: string[] = [];
   const notAccepted = namesWhy(behind, "notAccepted");
   if (notAccepted.length > 0) parts.push(`${namesList(notAccepted)} ainda não ${notAccepted.length === 1 ? "aceitou" : "aceitaram"} a pasta`);
+  const paused = namesWhy(behind, "paused");
+  if (paused.length > 0) parts.push(`Pausada em ${namesList(paused)}`);
+  const stalled = namesWhy(behind, "stalled");
+  if (stalled.length > 0) parts.push(`Parou de avançar em ${namesList(stalled)}`);
   const offline = namesWhy(behind, "offline");
   if (offline.length > 0) parts.push(`Sem confirmação de ${namesList(offline)} (${offline.length === 1 ? "desligado" : "desligados"} ou sem rede)`);
   const unknown = namesWhy(behind, "unknown");
@@ -147,6 +175,8 @@ export function peerStatus(p: PeerProgress, device: DeviceView | undefined, seen
     return { name, tone: "wait", title: "Sem confirmação (desligado ou sem rede)", detail: `${last}${had}A troca retoma quando ele estiver ligado, acordado e conectado.`, current: false };
   }
   if (!p.accepted) return { name, tone: "wait", title: "Ainda não aceitou a pasta", detail: "Abra Pendências nesse computador para aceitá-la.", current: false };
+  const stuck = stuckText(p);
+  if (stuck) return { name, tone: "wait", title: stuck.short, detail: stuck.detail, current: false };
   if (p.completion === null) return { name, tone: "muted", title: "Sem informação", detail: "Ele está conectado, mas ainda não informou o que tem. Confira de novo em instantes.", current: false };
   if (p.completion < 100) return { name, tone: "busy", title: `Recebendo: ${Math.floor(p.completion)}%`, detail: "Espere chegar a 100% antes de abrir os arquivos lá.", current: false };
   return { name, tone: "ok", title: "Tem a versão mais recente", detail: "Pode abrir e continuar lá.", current: true };
@@ -166,6 +196,8 @@ export function peerCell(f: FolderView, deviceId: string): PeerCell {
   if (f.health.kind === "paused") return { kind: "paused", text: "Pausada" };
   if (!p.connected) return { kind: "off", text: "Sem confirmação" };
   if (!p.accepted) return { kind: "wait", text: "Falta aceitar" };
+  const stuck = stuckText(p);
+  if (stuck) return { kind: p.paused ? "paused" : "wait", text: stuck.short };
   if (p.completion === null) return { kind: "unknown", text: "Sem resposta" };
   if (p.completion < 100) return { kind: "busy", text: `Recebendo ${Math.floor(p.completion)}%`, percent: p.completion };
   return { kind: "ok", text: "Em dia" };
@@ -226,7 +258,7 @@ export function hereCell(f: FolderView): { kind: "ok" | "busy" | "paused" | "err
     case "paused":
       return { kind: "paused", text: "Pausada" };
     case "error":
-      return { kind: "error", text: "Parou com erro" };
+      return { kind: "error", text: f.health.files > 0 ? "Com falhas" : "Parou com erro" };
     case "scanning":
       return { kind: "busy", text: "Verificando", percent: 30 };
     case "syncing": {
@@ -235,7 +267,7 @@ export function hereCell(f: FolderView): { kind: "ok" | "busy" | "paused" | "err
         return { kind: "busy", text: `Recebendo ${percent}%`, percent };
       }
       // Nothing to receive: either a peer is behind, or small local changes (such as deletions) are being applied.
-      const sending = f.peers.some((p) => p.connected && p.completion !== null && p.completion < 100);
+      const sending = f.peers.some((p) => p.connected && !stuckText(p) && p.completion !== null && p.completion < 100);
       return sending ? { kind: "ok", text: "Em dia", sending } : { kind: "busy", text: "Atualizando", percent: 30 };
     }
     default:

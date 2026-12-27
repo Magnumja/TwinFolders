@@ -76,10 +76,15 @@ impl std::error::Error for Error {}
 pub struct ConflictEntry {
     pub conflict_path: String,
     pub original_path: String,
+    /// Who made the CURRENT version: Syncthing names the copy after the
+    /// computer whose version won, not after the author of the copy.
     pub device_short_id: String,
-    /// `YYYY-MM-DD HH:MM:SS` from the conflict name.
+    /// When the conflict was found, `YYYY-MM-DD HH:MM:SS`.
     pub when: String,
     pub conflict_size: u64,
+    /// When each version was last edited (Unix seconds).
+    pub conflict_modified: Option<u64>,
+    pub original_modified: Option<u64>,
     /// `None` when the original no longer exists.
     pub original_size: Option<u64>,
 }
@@ -88,7 +93,8 @@ pub struct ConflictEntry {
 #[serde(rename_all = "camelCase")]
 pub struct ScanResult {
     pub conflicts: Vec<ConflictEntry>,
-    /// True when the walk stopped at `max_entries`.
+    /// True when the walk stopped at `max_entries` or skipped a folder it
+    /// could not read.
     pub truncated: bool,
 }
 
@@ -110,8 +116,21 @@ pub fn scan(root: &Path, max_entries: usize) -> io::Result<ScanResult> {
     let mut truncated = false;
     let mut stack = vec![(root.to_path_buf(), String::new())];
     'walk: while let Some((dir, rel)) = stack.pop() {
-        for entry in fs::read_dir(&dir)? {
-            let entry = entry?;
+        // One folder that cannot be read (or vanished meanwhile) must not
+        // hide the conflicts of all the others.
+        let entries = match fs::read_dir(&dir) {
+            Ok(e) => e,
+            Err(e) if rel.is_empty() => return Err(e),
+            Err(e) => {
+                truncated |= e.kind() != io::ErrorKind::NotFound;
+                continue;
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                truncated = true;
+                continue;
+            };
             seen += 1;
             if seen > max_entries {
                 truncated = true;
@@ -123,7 +142,9 @@ pub fn scan(root: &Path, max_entries: usize) -> io::Result<ScanResult> {
             if rel.is_empty() && INTERNAL.iter().any(|i| i.eq_ignore_ascii_case(&name)) {
                 continue;
             }
-            let ft = entry.file_type()?;
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
             let child_rel = if rel.is_empty() {
                 name.clone()
             } else {
@@ -146,7 +167,18 @@ pub fn scan(root: &Path, max_entries: usize) -> io::Result<ScanResult> {
                     .filter(|m| m.is_file())
                     .map(|m| m.len())
             };
+            let modified = |p: &str| {
+                fs::symlink_metadata(root.join(p))
+                    .ok()?
+                    .modified()
+                    .ok()?
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .map(|d| d.as_secs())
+            };
             ConflictEntry {
+                conflict_modified: modified(&c.conflict_path),
+                original_modified: modified(&c.original_path),
                 conflict_size: size(&c.conflict_path).unwrap_or(0),
                 original_size: size(&c.original_path),
                 when: format!(
@@ -556,11 +588,11 @@ mod tests {
     #[test]
     fn keep_both_picks_a_unique_name_and_never_overwrites() {
         let d = setup();
-        let want = "docs/report (conflito ABCDEF2 2026-11-16 14.30.05).txt";
+        let want = "docs/report (outra versão 2026-11-16 14.30.05).txt";
         fs::write(d.join(want), "already here").unwrap();
         let o = resolve(&d, CF, Resolution::KeepBoth, TAG).unwrap();
         assert_eq!(read(&d, want), "already here");
-        let got = "docs/report (conflito ABCDEF2 2026-11-16 14.30.05) 2.txt";
+        let got = "docs/report (outra versão 2026-11-16 14.30.05) 2.txt";
         assert_eq!(o.renamed_to, vec![got]);
         assert_eq!(read(&d, got), "other");
         assert_eq!(read(&d, "docs/report.txt"), "mine");

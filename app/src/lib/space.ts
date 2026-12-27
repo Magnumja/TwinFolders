@@ -1,6 +1,7 @@
 import { receivedPercent } from "./health";
-import type { FolderView, Overview, Role } from "../types";
-import { behindComputers, namesList, namesWhy, others, type Behind } from "./team";
+import { errorLine } from "./problem";
+import type { DeviceView, FolderView, Overview, PeerProgress, Role } from "../types";
+import { behindComputers, deviceName, hereCell, namesList, namesWhy, others, silentDays, stuckText } from "./team";
 import { parseInviteTag } from "./invite";
 
 /** The one step the overview offers for the current state (decided together with the headline). */
@@ -30,19 +31,59 @@ export function folderState(folders: FolderView[]): FolderState {
   return "upToDate";
 }
 
+/** "a pasta “Contratos”" / "3 pastas": what is still to be accepted elsewhere. */
+function waitingAcceptance(folders: FolderView[]): string {
+  const f = folders.filter((x) => x.health.kind !== "paused" && x.peers.some((p) => p.connected && !p.accepted));
+  return f.length === 1 ? `a pasta “${f[0].label}”` : `${f.length} pastas`;
+}
+
+/** "A", "A e B", "A, B e C": here every name matters. */
+const allNames = (names: string[]) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`);
+
+/** Who is out of reach, since when if over a day, and what brings them back. */
+function offlineText(off: DeviceView[], now: number): string {
+  const name = (d: DeviceView) => deviceName(d, d.id);
+  const days = (d: DeviceView) => silentDays(d, now);
+  const long = off.filter((d) => days(d) >= 1).sort((a, b) => days(b) - days(a));
+  const short = off.filter((d) => d.lastSeen && days(d) < 1).map(name);
+  const never = off.filter((d) => !d.lastSeen).map(name);
+  const parts: string[] = [];
+  if (long.length > 0) parts.push(allNames(long.map((d) => `${name(d)} está sem contato há ${days(d) === 1 ? "1 dia" : `${days(d)} dias`}`)));
+  if (short.length > 0) parts.push(`${allNames(short)} ${short.length === 1 ? "está desligado" : "estão desligados"} ou sem rede`);
+  if (never.length > 0) parts.push(`${allNames(never)} ainda não se ${never.length === 1 ? "conectou" : "conectaram"}`);
+  return `${parts.join(". ")}. A troca retoma quando ${off.length === 1 ? "ele estiver ligado, acordado e conectado" : "eles estiverem ligados, acordados e conectados"}.`;
+}
+
+/** Folders and computers where some copy is in this state. */
+function where(o: Overview, is: (p: PeerProgress) => boolean) {
+  const folders = o.folders.filter((f) => f.health.kind !== "paused" && f.peers.some(is));
+  const ids = new Set(folders.flatMap((f) => f.peers.filter(is).map((p) => p.deviceId)));
+  const names = [...ids].map((id) => deviceName(o.devices.find((d) => d.id === id), id));
+  return { names, labels: folders.length <= 2 ? allNames(folders.map((f) => `“${f.label}”`)) : `${folders.length} pastas`, one: folders.length === 1 };
+}
+
+const isPaused = (p: PeerProgress) => !!stuckText(p) && p.paused;
+const isStalled = (p: PeerProgress) => !!stuckText(p) && !p.paused;
+
 /** One sentence per reason a computer has not confirmed (none of them "sending"). */
-function notConfirmed(behind: Behind[]): string[] {
+function notConfirmed(o: Overview, now: number): string[] {
+  const { folders } = o;
+  const behind = behindComputers(o);
   const out: string[] = [];
+  const stalled = where(o, isStalled);
+  if (stalled.names.length > 0) {
+    out.push(`${stalled.labels} ${stalled.one ? "parou" : "pararam"} de avançar em ${allNames(stalled.names)}. Pode ser disco cheio ou arquivo aberto: abra o TwinFolders lá para ver o motivo.`);
+  }
+  const paused = where(o, isPaused);
+  if (paused.names.length > 0) out.push(`${paused.labels} ${paused.one ? "está pausada" : "estão pausadas"} em ${allNames(paused.names)}: retome lá.`);
   const notAccepted = namesWhy(behind, "notAccepted");
   if (notAccepted.length > 0) {
     const one = notAccepted.length === 1;
-    out.push(`${namesList(notAccepted)} ainda não ${one ? "aceitou" : "aceitaram"} a pasta: abra Pendências ${one ? "lá" : "em cada um"} para aceitá-la.`);
+    out.push(`${namesList(notAccepted)} ainda não ${one ? "aceitou" : "aceitaram"} ${waitingAcceptance(folders)}: abra Pendências ${one ? "lá" : "em cada um"} para aceitar.`);
   }
-  const offline = namesWhy(behind, "offline");
-  if (offline.length > 0) {
-    const one = offline.length === 1;
-    out.push(`${namesList(offline)} ainda não ${one ? "confirmou" : "confirmaram"} o recebimento: a troca retoma quando ${one ? "ele estiver ligado, acordado e conectado" : "eles estiverem ligados, acordados e conectados"}.`);
-  }
+  // Offline means "not confirmed", never "received".
+  const off = o.devices.filter((d) => !d.connected && folders.some((f) => f.health.kind !== "paused" && f.peers.some((p) => p.deviceId === d.id)));
+  if (off.length > 0) out.push(offlineText(off, now));
   const unknown = namesWhy(behind, "unknown");
   if (unknown.length > 0) {
     const one = unknown.length === 1;
@@ -53,7 +94,7 @@ function notConfirmed(behind: Behind[]): string[] {
 
 /** Headline for the overview, from the real state of the space. */
 /** `here` names this computer for local-only evidence ("neste Mac", "neste PC"). */
-export function hero(o: Overview, conflicts: number, role: Role = "personal", here = "neste computador"): Hero {
+export function hero(o: Overview, conflicts: number, role: Role = "personal", here = "neste computador", now = Date.now()): Hero {
   const other = others(o.devices.length, role);
   // A first request outranks the empty-state invitation, even with zero computers paired.
   if (o.devices.length === 0 && !(role !== "member" && o.pendingDevices.length > 0)) {
@@ -61,8 +102,17 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal", he
     if (role === "hub") return { title: "Convide o primeiro computador do time.", sub: "Gere um convite, escolha as pastas que ele recebe e envie a quem vai usar o computador.", next: "invite" };
     return { title: "Vamos conectar seus computadores.", sub: "Siga os passos abaixo. Leva um minuto e você só faz uma vez." };
   }
-  if (o.folders.some((f) => f.health.kind === "error")) {
-    return { title: "Algo precisa de atenção.", sub: "Uma ou mais pastas pararam com erro. A mensagem na pasta diz o que corrigir.", next: "error" };
+  const broken = o.folders.filter((f) => f.health.kind === "error");
+  if (broken.length > 0) {
+    const h = broken[0].health;
+    if (broken.length === 1 && h.kind === "error") {
+      return {
+        title: `“${broken[0].label}” precisa de atenção.`,
+        sub: `${errorLine(h)}. ${h.files > 0 ? "O resto da pasta continua sincronizando." : "Ela parou de sincronizar até isso ser corrigido."}`,
+        next: "error",
+      };
+    }
+    return { title: `${broken.length} pastas precisam de atenção.`, sub: `${namesList(broken.map((f) => `“${f.label}”`))}. Abra cada uma para ver o que houve.`, next: "error" };
   }
   if (conflicts > 0) {
     const n = conflicts <= 5 ? NUM[conflicts] : String(conflicts);
@@ -100,44 +150,39 @@ export function hero(o: Overview, conflicts: number, role: Role = "personal", he
   if (!o.devices.some((d) => d.connected && !d.paused)) {
     return {
       title: `Seu espaço espera ${other}.`,
-      sub: "A troca retoma sozinha quando os computadores estiverem ligados, acordados e conectados.",
+      sub: offlineText(o.devices.filter((d) => !d.connected || d.paused), now),
     };
   }
   // Connected. Whether things are current is the folders' call, not the link's.
-  switch (folderState(o.folders)) {
-    case "none":
-      return { title: "Conectados. Falta escolher uma pasta.", sub: "Adicione uma pasta para ela ficar igual nos computadores conectados.", next: "add" };
-    case "syncing":
-      return { title: "Sincronizando suas pastas.", sub: "Pode continuar usando os arquivos; a atualização segue em segundo plano.", next: "add" };
-    case "waiting":
-      return { title: "Conectados. Há pastas aguardando atualização.", sub: `Algumas pastas continuam quando ${other} ficar online.`, next: "add" };
-    case "paused":
-      return { title: "Suas pastas estão pausadas.", sub: "Nada muda até você retomar. Escolha qual pasta retomar.", next: "paused" };
-    default: {
-      // Current here; only claim "everywhere" when every computer confirmed it.
-      const behind = behindComputers(o);
-      const sending = behind.filter((b) => b.why === "sending");
-      if (sending.length > 0) {
-        return {
-          title: role === "hub" ? "Atualizando os computadores do time." : `Enviando as mudanças para ${namesList(sending.map((b) => b.name))}.`,
-          sub: `As pastas já estão em dia ${here}; os outros recebem em seguida.`,
-          next: "add",
-        };
-      }
-      if (behind.length > 0) {
-        const offline = behind.some((b) => b.why === "offline");
-        return {
-          title: role === "hub" && offline ? `Em dia ${here}. Parte do time está offline.` : `Em dia ${here}.`,
-          // Offline or unknown means "not confirmed", never "received".
-          sub: notConfirmed(behind).join(" "),
-          next: "add",
-        };
-      }
-      return role === "hub"
-        ? { title: "O escritório está em dia.", sub: "As pastas estão atualizadas nos computadores conectados.", next: "add" }
-        : { title: "Tudo em dia.", sub: "Suas pastas estão iguais nos computadores conectados.", next: "add" };
-    }
+  const state = folderState(o.folders);
+  if (state === "none") return { title: "Conectados. Falta escolher uma pasta.", sub: "Adicione uma pasta para ela ficar igual nos computadores conectados.", next: "add" };
+  if (state === "paused") return { title: "Suas pastas estão pausadas.", sub: "Nada é enviado nem recebido até você retomar.", next: "paused" };
+  // Whatever else is going on, a computer that is not getting the files is named.
+  const issues = notConfirmed(o, now);
+  const say = (...first: string[]) => [...first, ...issues].join(" ");
+  const sending = namesWhy(behindComputers(o), "sending");
+  // The core calls a folder "syncing" also when only the others are receiving.
+  const busyHere = o.folders.some((f) => f.health.kind === "scanning" || (f.health.kind === "syncing" && !hereCell(f).sending));
+  if (busyHere || (state === "syncing" && sending.length === 0)) {
+    return { title: "Sincronizando suas pastas.", sub: say("Pode continuar usando os arquivos; a atualização segue em segundo plano."), next: "add" };
   }
+  if (sending.length > 0) {
+    return {
+      title: role === "hub" ? "Atualizando os computadores do time." : `Enviando as mudanças para ${namesList(sending)}.`,
+      sub: say(`As pastas já estão em dia ${here}; os outros recebem em seguida.`),
+      next: "add",
+    };
+  }
+  // Current here; only claim "everywhere" when every computer confirmed it.
+  if (issues.length > 0 || state === "waiting") {
+    const stuck = where(o, (p) => !!stuckText(p)).names;
+    const offline = namesWhy(behindComputers(o), "offline").length > 0;
+    const rest = stuck.length > 0 ? ` ${namesList(stuck)} ${stuck.length === 1 ? "parou" : "pararam"} de receber.` : role === "hub" && offline ? " Parte do time está offline." : "";
+    return { title: `Em dia ${here}.${rest}`, sub: say() || "Falta a confirmação dos outros computadores.", next: "add" };
+  }
+  return role === "hub"
+    ? { title: "O escritório está em dia.", sub: "As pastas estão atualizadas nos computadores conectados.", next: "add" }
+    : { title: "Tudo em dia.", sub: "Suas pastas estão iguais nos computadores conectados.", next: "add" };
 }
 
 export interface Transfer {
@@ -164,7 +209,8 @@ export function activeTransfer(o: Overview): Transfer | null {
 
 export type FolderTab = "all" | "syncing" | "upToDate";
 
-const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** For searching: no accents, no case. */
+export const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export function filterFolders(list: FolderView[], tab: FolderTab, query: string): FolderView[] {
   const q = fold(query.trim());

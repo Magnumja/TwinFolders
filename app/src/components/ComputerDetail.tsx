@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../lib/invoke";
 import { listen } from "@tauri-apps/api/event";
 import type { ActivityEntry, DeviceView, Overview } from "../types";
-import { deviceName, foldersByDevice } from "../lib/team";
+import { deviceName, foldersByDevice, stuckText } from "../lib/team";
 import { verb } from "../lib/activity";
 import { relativeTime } from "../lib/format";
 import { Modal } from "./Modal";
@@ -68,7 +68,8 @@ export function ComputerDetail({
               {folders.map((f) => {
                 const p = f.peers.find((x) => x.deviceId === device.id);
                 // unknown stays unknown: never "Sincronizada" or "0%"
-                const text = p && !p.accepted ? "Ainda não aceitou esta pasta" : !p || p.completion === null ? "Sem informação de recebimento" : p.completion >= 100 ? "Sincronizada" : `${Math.round(p.completion)}% sincronizada`;
+                const stuck = p && stuckText(p);
+                const text = stuck ? `${stuck.short}. ${stuck.detail}` : p && !p.accepted ? "Ainda não aceitou esta pasta" : !p || p.completion === null ? "Sem informação de recebimento" : p.completion >= 100 ? "Sincronizada" : `${Math.round(p.completion)}% sincronizada`;
                 return (
                   <li key={f.id}>
                     <span className="grow">
@@ -85,7 +86,7 @@ export function ComputerDetail({
             </ul>
           )}
           <p className="sub small">
-            "Abrir" mostra a pasta no {onWindows ? "Explorer" : "Finder"} — os arquivos já estão sincronizados neste computador.
+            "Abrir" mostra a pasta no {onWindows ? "Explorer" : "Finder"}: os arquivos já estão neste computador.
           </p>
         </section>
 

@@ -1,5 +1,6 @@
 "use client";
 import { useState, type ReactNode } from "react";
+import { invoke } from "../lib/invoke";
 import { AnimatePresence } from "motion/react";
 import type { FolderConflicts, Overview, Profile, View } from "../types";
 import { formatBytes } from "../lib/format";
@@ -8,12 +9,13 @@ import { folderSummary, hero, type NextStep } from "../lib/space";
 import { hereFor } from "../lib/platform";
 import { landOn } from "../lib/landOn";
 import { pairingStage } from "../lib/pairing";
-import { teamLine } from "../lib/team";
+import { namesList, teamLine } from "../lib/team";
 import type { Actions } from "./actions";
 import { AddButton, Hero } from "./Hero";
 import { LinkMap } from "./LinkCard";
 import { FoldersTable } from "./FoldersTable";
 import { Conflicts } from "./Conflicts";
+import { useToast } from "./Toasts";
 import { Pending } from "./Pending";
 import { ConnectGuide } from "./Guide";
 import { RemotePanel } from "./Remote";
@@ -54,7 +56,23 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
   const [inviting, setInviting] = useState(false);
   const errors = overview.folders.filter((f) => f.health.kind === "error").length;
   const firstError = overview.folders.find((f) => f.health.kind === "error");
-  const firstPaused = overview.folders.find((f) => f.health.kind === "paused");
+  const toast = useToast();
+  const [resuming, setResuming] = useState(false);
+  const resumeAll = async () => {
+    setResuming(true);
+    const failed: string[] = [];
+    for (const f of overview.folders.filter((x) => x.health.kind === "paused")) {
+      try {
+        await invoke("set_folder_paused", { folderId: f.id, paused: false });
+      } catch {
+        failed.push(`“${f.label}”`);
+      }
+    }
+    await actions.refresh();
+    setResuming(false);
+    if (failed.length > 0) toast("error", `Não foi possível retomar ${namesList(failed)}. Tente de novo.`);
+    else toast("ok", overview.folders.length === 1 ? "A pasta voltou a sincronizar." : "As pastas voltaram a sincronizar.");
+  };
   const requests = role === "member" ? 0 : overview.pendingDevices.length;
   const offers = overview.pendingFolders.length;
   const to = (v: View, id: string) => {
@@ -70,15 +88,20 @@ export function OverviewView({ overview, profile, conflicts, actions }: { overvi
   const STEP: Record<NextStep, () => ReactNode> = {
     "paste-invite": () => primary("Colar convite", () => landOn("convite")),
     invite: () => primary(<><IconPlus /> Convidar computador</>, () => setInviting(true)),
-    // One faulty folder: land on its row, where the message says what to fix.
-    error: () => primary(<><IconAlert /> Ver {errors === 1 ? "pasta com erro" : "pastas com erro"}</>, () => (errors === 1 ? to("folders", `pasta-${firstError?.id}`) : actions.go("folders"))),
-    // Paused: take the person to the folders, on the first one's "Retomar".
-    paused: () => primary("Escolher qual retomar", () => to("folders", `retomar-${firstPaused?.id}`)),
+    // One faulty folder: straight to the explanation. Several: the list, each with its own.
+    error: () => primary(<><IconAlert /> {errors === 1 ? "Ver o que houve" : "Ver as pastas"}</>, () => (errors === 1 && firstError ? actions.problem(firstError) : actions.go("folders"))),
+    // Every folder is paused here; resuming just one is on its own row.
+    paused: () => (
+      <PressButton className="btn btn-primary" onClick={resumeAll} disabled={resuming}>
+        {resuming ? "Retomando…" : overview.folders.length === 1 ? "Retomar" : "Retomar todas"}
+      </PressButton>
+    ),
     conflict: () => primary(<><IconAlert /> Comparar versões</>, () => to("pending", "conflitos")),
     conflicts: () => primary(<><IconAlert /> Revisar conflitos</>, () => to("pending", "conflitos")),
     request: () => primary(<><IconInbox /> Revisar {requests + offers === 1 ? "pedido" : "pedidos"}</>, () => to("pending", "pedidos")),
     "folder-offer": () => primary(<><IconInbox /> Ver {offers === 1 ? "pasta oferecida" : "pastas oferecidas"}</>, () => to("pending", "pedidos")),
-    add: () => <AddButton onClick={actions.add} />,
+    // The guide on this screen already offers the first folder.
+    add: () => overview.folders.length === 0 && role === "personal" ? null : <AddButton onClick={actions.add} />,
   };
   const firstJoin = role === "member" && overview.devices.length === 0 && !ws.joining;
   return (
@@ -113,7 +136,7 @@ export function FoldersView({ overview, conflicts, actions }: { overview: Overvi
         : `${summary}. Tudo aqui fica igual nos dois computadores.`;
   return (
     <div className="view">
-      <Hero title="Suas pastas" sub={sub} action={overview.devices.length > 0 ? <AddButton onClick={actions.add} /> : undefined} />
+      <Hero title="Suas pastas" sub={sub} action={overview.devices.length > 0 || role === "hub" ? <AddButton onClick={actions.add} /> : undefined} />
       <FoldersTable folders={overview.folders} actions={actions} title="Todas as pastas" devices={overview.devices} conflicts={conflicts} bare />
     </div>
   );
@@ -171,13 +194,14 @@ export function ComputersView({ overview, actions }: { overview: Overview; profi
 }
 
 export function PendingView({ overview, conflicts, actions }: { overview: Overview; conflicts: FolderConflicts[]; actions: Actions }) {
+  const role = useRole();
   const n = totalConflicts(conflicts);
   const nothing = n === 0 && overview.pendingDevices.length === 0 && overview.pendingFolders.length === 0;
   return (
     <div className="view">
       <Hero
         title={nothing ? "Nada esperando por você." : "O que precisa de você"}
-        sub={nothing ? "Quando um computador pedir para entrar, uma pasta for oferecida ou um arquivo tiver duas versões, aparece aqui e numa notificação." : "Pedidos de computadores, pastas oferecidas e arquivos com duas versões. Nada é aceito sem a sua escolha."}
+        sub={nothing ? `Quando ${role === "member" ? "a central oferecer uma pasta" : "um computador pedir para entrar, uma pasta for oferecida"} ou um arquivo tiver duas versões, aparece aqui e numa notificação.` : "Pedidos de computadores, pastas oferecidas e arquivos com duas versões. Nada é aceito sem a sua escolha."}
       />
       <Pending overview={overview} onChange={actions.refresh} />
       <Conflicts all={conflicts} overview={overview} onChange={actions.refreshConflicts} />

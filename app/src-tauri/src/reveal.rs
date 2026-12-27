@@ -6,6 +6,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use twinfolders_core::service::plain_path;
+
 /// Absolute + canonical existing directory: a path that can never start with
 /// '-' and be read as an option by the opener.
 pub fn canonical_root(root: &Path) -> Result<PathBuf, String> {
@@ -61,10 +63,10 @@ pub fn open(path: &Path, select: bool) -> Result<(), String> {
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
-                cmd.raw_arg(format!("/select,\"{}\"", path.display()));
+                cmd.raw_arg(format!("/select,\"{}\"", plain_path(path)));
             }
         } else {
-            cmd.arg(path);
+            cmd.arg(plain_path(path));
         }
     } else {
         cmd = std::process::Command::new("xdg-open");

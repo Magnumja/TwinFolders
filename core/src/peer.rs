@@ -153,7 +153,8 @@ pub fn add_peer(
     }
     let name = name.trim();
     let name = if name.is_empty() { &id[..7] } else { name };
-    let addrs: Vec<&str> = address.as_deref().into_iter().collect();
+    // The fixed address first; local discovery still finds it if that changes.
+    let addrs: Vec<&str> = address.as_deref().into_iter().chain(["dynamic"]).collect();
     c.add_device(&id, name, &addrs).map_err(ce)?;
     Ok(id)
 }

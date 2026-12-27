@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -212,7 +213,7 @@ pub struct Completion {
     pub remote_state: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderStatus {
     /// idle, scanning, scan-waiting, syncing, sync-waiting, sync-preparing, cleaning, error, ...
@@ -231,6 +232,13 @@ pub struct FolderStatus {
     pub state_changed: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+}
+
+/// One file or subfolder Syncthing could not bring up to date.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FileError {
+    pub path: String,
+    pub error: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -280,6 +288,16 @@ impl fmt::Debug for SyncthingClient {
 /// Extra time allowed on top of a long-poll timeout before giving up.
 const LONG_POLL_SLACK: Duration = Duration::from_secs(10);
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Replies stay well under this, except the history of a large folder.
+const MAX_REPLY: u64 = 256 * 1024 * 1024;
+
+/// One config write at a time in this program: changing the ignored devices
+/// means sending the whole config back, which must not undo another change.
+static CONFIG_WRITE: Mutex<()> = Mutex::new(());
+
+fn config_write() -> MutexGuard<'static, ()> {
+    CONFIG_WRITE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 type Response = ureq::http::Response<ureq::Body>;
 
@@ -447,11 +465,19 @@ impl SyncthingClient {
         let resp = req.call().map_err(transport)?;
         let mut resp = Self::check(resp)?;
         resp.body_mut()
+            .with_config()
+            .limit(MAX_REPLY)
             .read_json::<T>()
             .map_err(|e| Error::Decode(e.to_string()))
     }
 
     fn send_json(&self, method: &str, path: &str, body: &impl Serialize) -> Result<()> {
+        let _one = config_write();
+        self.send_json_held(method, path, body)
+    }
+
+    /// [`Self::send_json`] for callers already holding [`config_write`].
+    fn send_json_held(&self, method: &str, path: &str, body: &impl Serialize) -> Result<()> {
         let url = self.url(path);
         let req = match method {
             "POST" => self.agent.post(url),
@@ -528,6 +554,7 @@ impl SyncthingClient {
     /// deleted (Syncthing never deletes them on folder removal).
     pub fn remove_folder(&self, id: &str) -> Result<()> {
         validate_folder_id(id)?;
+        let _one = config_write();
         let resp = self
             .agent
             .delete(self.url(&format!("/rest/config/folders/{id}")))
@@ -645,6 +672,28 @@ impl SyncthingClient {
         )
     }
 
+    /// Adds an address to a paired device, keeping the ones it has.
+    pub fn add_device_address(&self, device_id: &str, address: &str) -> Result<()> {
+        validate_device_id(device_id)?;
+        let path = format!("/rest/config/devices/{device_id}");
+        let mut addrs: Vec<String> = self.get_value(&path)?["addresses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| a.as_str().map(String::from))
+            .collect();
+        let before = addrs.len();
+        for a in [address, "dynamic"] {
+            if !addrs.iter().any(|x| x == a) {
+                addrs.push(a.into());
+            }
+        }
+        if addrs.len() == before {
+            return Ok(());
+        }
+        self.send_json("PATCH", &path, &serde_json::json!({ "addresses": addrs }))
+    }
+
     /// Renames a device in the config (also this computer's own entry,
     /// which is the name the other side sees).
     pub fn set_device_name(&self, device_id: &str, name: &str) -> Result<()> {
@@ -660,6 +709,7 @@ impl SyncthingClient {
     /// (see `pairing::remove_device`).
     pub fn remove_device(&self, device_id: &str) -> Result<()> {
         validate_device_id(device_id)?;
+        let _one = config_write();
         let resp = self
             .agent
             .delete(self.url(&format!("/rest/config/devices/{device_id}")))
@@ -686,7 +736,72 @@ impl SyncthingClient {
     /// modTime, size}] }`.
     pub fn folder_versions(&self, id: &str) -> Result<Value> {
         validate_folder_id(id)?;
-        self.get_json("/rest/folder/versions", &[("folder", id)], DEFAULT_TIMEOUT)
+        // Syncthing walks the whole archive to answer.
+        self.get_json(
+            "/rest/folder/versions",
+            &[("folder", id)],
+            Duration::from_secs(120),
+        )
+    }
+
+    /// Puts an archived version back in place. Syncthing first archives the
+    /// file that is there now, so nothing is lost.
+    pub fn restore_version(&self, folder: &str, file: &str, version_time: &str) -> Result<()> {
+        validate_folder_id(folder)?;
+        let url = self.url(&format!("/rest/folder/versions?folder={folder}"));
+        let resp = self
+            .agent
+            .post(url)
+            .header("X-API-Key", &self.api_key)
+            .config()
+            .timeout_global(Some(Duration::from_secs(60)))
+            .build()
+            .send_json(serde_json::json!({ file: version_time }))
+            .map_err(transport)?;
+        // 200 with `{file: reason}` for each one that failed.
+        let failed: Option<BTreeMap<String, String>> = Self::check(resp)?
+            .body_mut()
+            .read_json()
+            .map_err(|e| Error::Decode(e.to_string()))?;
+        match failed.and_then(|f| f.into_values().next()) {
+            Some(reason) => Err(Error::Http {
+                status: 200,
+                body: sanitize_body(&reason),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// Stops showing connection requests from a computer that was refused
+    /// or disconnected.
+    pub fn ignore_device(&self, device_id: &str, name: &str) -> Result<()> {
+        let _one = config_write();
+        let mut cfg = self.get_value("/rest/config")?;
+        let mut list = match cfg.get_mut("remoteIgnoredDevices").map(Value::take) {
+            Some(Value::Array(l)) => l,
+            _ => Vec::new(),
+        };
+        if list.iter().any(|d| d["deviceID"] == device_id) {
+            return Ok(());
+        }
+        list.push(serde_json::json!({
+            "deviceID": device_id, "name": name, "address": "", "time": "2000-01-01T00:00:00Z"
+        }));
+        cfg["remoteIgnoredDevices"] = Value::Array(list);
+        self.send_json_held("PUT", "/rest/config", &cfg)
+    }
+
+    /// Lets refused computers ask again (used when a new invite goes out).
+    pub fn clear_ignored_devices(&self) -> Result<()> {
+        let _one = config_write();
+        let mut cfg = self.get_value("/rest/config")?;
+        match cfg.get("remoteIgnoredDevices").and_then(Value::as_array) {
+            Some(l) if !l.is_empty() => {
+                cfg["remoteIgnoredDevices"] = Value::Array(Vec::new());
+                self.send_json_held("PUT", "/rest/config", &cfg)
+            }
+            _ => Ok(()),
+        }
     }
 
     /// PATCH global options, e.g. `{"relaysEnabled": false}`.
@@ -764,6 +879,44 @@ impl SyncthingClient {
 
     pub fn folder_status(&self, folder: &str) -> Result<FolderStatus> {
         self.get_json("/rest/db/status", &[("folder", folder)], DEFAULT_TIMEOUT)
+    }
+
+    /// The files behind `FolderStatus::pull_errors` (first 100).
+    pub fn folder_errors(&self, folder: &str) -> Result<Vec<FileError>> {
+        #[derive(Deserialize)]
+        struct R {
+            // null when there are none
+            #[serde(default)]
+            errors: Option<Vec<FileError>>,
+        }
+        Ok(self
+            .get_json::<R>(
+                "/rest/folder/errors",
+                &[("folder", folder), ("perpage", "100")],
+                DEFAULT_TIMEOUT,
+            )?
+            .errors
+            .unwrap_or_default())
+    }
+
+    /// Tries a folder with errors again now. A scan is enough when the whole
+    /// folder stopped, but failed files wait out Syncthing's own back-off (a
+    /// minute, growing with every failure); restarting the folder skips it.
+    pub fn retry_folder(&self, folder: &str) -> Result<()> {
+        let status = self.folder_status(folder)?;
+        if status.state != "error" && status.pull_errors > 0 {
+            self.set_folder_paused(folder, true)?;
+            // Never leave it paused because of one failed request.
+            return self
+                .set_folder_paused(folder, false)
+                .or_else(|_| self.set_folder_paused(folder, false));
+        }
+        match self.scan(folder) {
+            // A big folder outlasts the request and keeps being scanned; one
+            // that is still broken answers 500, and its status says why.
+            Err(Error::Timeout | Error::Http { .. }) => Ok(()),
+            r => r,
+        }
     }
 
     /// Request an immediate rescan of a folder.

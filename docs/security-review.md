@@ -65,6 +65,25 @@ Tudo que vai para um terminal passa por `setup::terminal_command`. Ela recusa es
 - **Processo local da mesma conta.** Um processo com a sua conta pode ler o `config.xml` e trocar pastas por links simbólicos entre a checagem e o rename (já documentado na Fatia 5). Fora do modelo de ameaça: esse processo já tem acesso aos seus arquivos.
 - **Primeira conexão entre os computadores.** A confiança é estabelecida pela conferência humana do ID (os primeiros 7 caracteres mostrados nos dois lados), como no Syncthing.
 
+## Fatia 12: proteção no PC do funcionário
+
+Análise do projeto de `scripts/protect-windows.ps1`, feita junto com a escrita. **Não é uma revisão independente**, e o script ainda não rodou num PC de escritório.
+
+**Modelo de ameaça:** o funcionário usa uma conta padrão do Windows e quer remover, pausar ou mudar o TwinFolders. O dono tem uma conta de administrador e a senha da central. Contra um administrador do PC não há proteção.
+
+- **O script roda como administrador e lê arquivos que o funcionário controla.** `lock.json` e `workspace.json` são dados: tamanho limitado, formato conferido por expressão regular, nenhum atalho (link) no caminho, conteúdo nunca executado. Só os campos conferidos são copiados.
+- **`C:\ProgramData\TwinFolders`:** contas padrão podem criar pastas em ProgramData. Uma pasta que não seja só do administrador é posta de lado e uma nova é criada já com as permissões certas; um atalho é recusado.
+- **`syncthing.exe`:** a cópia do winget fica na conta do funcionário. Ela é copiada para uma pasta que só o administrador abre e só é aceita com a assinatura digital do Syncthing; senão, o administrador indica um arquivo próprio (`-SyncthingExe`). O script nunca executa esse programa como administrador.
+- **Tarefa:** o XML do funcionário não é reaproveitado. Só as opções que o TwinFolders usa são aceitas, e a tarefa é gerada de novo, sem privilégios. A pasta da tarefa, que era do funcionário, é apagada e recriada: ele lê e inicia, não muda.
+- **Rodar de novo** não troca a senha já fixada, porque a cópia na conta do funcionário pode ter sido editada.
+- **Falha:** tudo é conferido antes da primeira mudança, e um erro depois disso desfaz os passos.
+
+**Riscos aceitos:**
+
+- **A senha é lida da conta do funcionário na primeira vez.** Quem a trocou antes da proteção teria a própria senha fixada. Por isso o guia manda testar a senha da central logo depois.
+- **A configuração e a chave da API do Syncthing ficam na conta do funcionário.** Alguém técnico pode alterá-las ou parar o programa por alguns minutos.
+- **O embaralhado da senha pode ser lido** pelas contas do PC e vai em cada convite. Ele é lento de testar (PBKDF2, 600 mil rodadas), mas uma senha fraca pode ser descoberta: use uma longa, que não seja usada em outro lugar.
+
 ## Ainda não verificado de verdade
 
 O instalador do Windows, a primeira abertura num computador sem Syncthing e a assinatura com certificado real. Veja os roteiros em `docs/manual-tests-macos.md` e `docs/manual-tests-windows.md`.

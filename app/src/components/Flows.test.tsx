@@ -7,7 +7,7 @@ import type { DeviceView, FolderConflicts, FolderView, Overview, Role, Workspace
 const invoke = vi.fn(async (cmd: string, _args?: Record<string, unknown>) => {
   if (cmd === "list_invites") return { open: [], matches: {} };
   if (cmd === "get_remote_access") return { problem: null, machines: [] };
-  if (cmd === "resolve_conflict") return { archived: [], renamedTo: ["Contrato Silva (conflito 2026-11-30).docx"] };
+  if (cmd === "resolve_conflict") return { archived: [], renamedTo: ["Contrato Silva (outra versão 2026-11-30).docx"] };
   if (cmd === "reveal_file") return null;
   if (cmd === "rename_device") return "Bruno (estagiário)";
   if (cmd === "check_remote") return { problem: null, name: "PC-de-Casa", found: true, online: true, os: "windows", user: "ana", screen: true, terminal: false, viewer: true };
@@ -19,6 +19,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: async () => true, open: async
 
 const { OverviewView, ComputersView } = await import("./Views");
 const { RoleContext } = await import("./Team");
+const { ToastProvider } = await import("./Toasts");
 const { WorkspaceContext } = await import("./Invite");
 
 beforeAll(() => {
@@ -31,10 +32,10 @@ beforeAll(() => {
 });
 afterEach(cleanup);
 
-const actions = () => ({ refresh: vi.fn(async () => {}), refreshConflicts: vi.fn(async () => {}), add: vi.fn(), ignores: vi.fn(), versions: vi.fn(), share: vi.fn(), go: vi.fn() });
+const actions = () => ({ refresh: vi.fn(async () => {}), refreshConflicts: vi.fn(async () => {}), add: vi.fn(), problem: vi.fn(), ignores: vi.fn(), versions: vi.fn(), recover: vi.fn(), share: vi.fn(), go: vi.fn() });
 const ov = (p: Partial<Overview> = {}): Overview => ({ myId: "MACANA0-AAAAAAA", myName: "MacBook", devices: [], folders: [], pendingDevices: [], pendingFolders: [], ...p });
 const peer: DeviceView = { id: "WINCASA-AAAAAAA", name: "PC-de-Casa", connected: true, paused: false, address: "tcp://100.1.1.1:22000", lastSeen: "2026-11-30T10:00:00Z", inRate: 0, outRate: 0 };
-const folder: FolderView = { id: "f", label: "Contratos", path: "/x/Contratos", health: { kind: "upToDate" }, needBytes: 0, globalBytes: 10, lastSync: null, peers: [{ deviceId: peer.id, name: peer.name, connected: true, completion: 100, accepted: true }] };
+const folder: FolderView = { id: "f", label: "Contratos", path: "/x/Contratos", health: { kind: "upToDate" }, needBytes: 0, globalBytes: 10, lastSync: null, peers: [{ deviceId: peer.id, name: peer.name, connected: true, completion: 100, accepted: true, paused: false, stalled: false }] };
 
 function inRole(role: Role, ws: Workspace, ui: React.ReactNode) {
   return render(
@@ -75,7 +76,7 @@ describe("first access", () => {
 describe("headline and action agree", () => {
   it("a single conflict offers 'Comparar versões' and goes to it", () => {
     const a = actions();
-    const one: FolderConflicts[] = [{ folderId: "f", label: "Contratos", truncated: false, conflicts: [{ conflictPath: "a.sync-conflict.docx", originalPath: "a.docx", deviceShortId: "WINCASA", when: "2026-11-30T10:00:00Z", conflictSize: 2, originalSize: 1 }] }];
+    const one: FolderConflicts[] = [{ folderId: "f", label: "Contratos", truncated: false, conflicts: [{ conflictPath: "a.sync-conflict.docx", originalPath: "a.docx", deviceShortId: "WINCASA", when: "2026-11-30 10:00:00", conflictModified: 1795939200, originalModified: null, conflictSize: 2, originalSize: 1 }] }];
     const ui = inRole("personal", { role: "personal" }, <OverviewView overview={ov({ devices: [peer], folders: [folder] })} profile={null} conflicts={one} actions={a} />);
     expect(ui.getByRole("heading", { name: "Um arquivo precisa de você." })).toBeTruthy();
     expect(ui.queryByRole("button", { name: /Adicionar pasta/ })).toBeNull();
@@ -84,6 +85,30 @@ describe("headline and action agree", () => {
     expect(ui.getByText("Duas versões de a.docx")).toBeTruthy();
     fireEvent.click(ui.getByRole("button", { name: "Comparar versões" }));
     expect(a.go).toHaveBeenCalledWith("pending");
+  });
+
+  it("a folder with failed files leads straight to the explanation", () => {
+    const a = actions();
+    const bad: FolderView = { ...folder, health: { kind: "error", message: "", files: 2 } };
+    const ui = inRole("personal", { role: "personal" }, <OverviewView overview={ov({ devices: [peer], folders: [bad] })} profile={null} conflicts={[]} actions={a} />);
+    expect(ui.getByRole("heading", { name: "“Contratos” precisa de atenção." })).toBeTruthy();
+    fireEvent.click(ui.getByRole("button", { name: "Ver o que houve" }));
+    expect(a.problem).toHaveBeenCalledWith(bad);
+  });
+
+  it("'Retomar todas' resumes every folder, and names the ones that failed", async () => {
+    const paused = ["f", "g"].map((id) => ({ ...folder, id, label: id.toUpperCase(), health: { kind: "paused" as const } }));
+    const ui = inRole("personal", { role: "personal" }, <ToastProvider><OverviewView overview={ov({ devices: [peer], folders: paused })} profile={null} conflicts={[]} actions={actions()} /></ToastProvider>);
+    invoke.mockClear();
+    invoke.mockRejectedValueOnce("sem resposta");
+    fireEvent.click(ui.getByRole("button", { name: "Retomar todas" }));
+    expect(await ui.findByText("Não foi possível retomar “F”. Tente de novo.")).toBeTruthy();
+    expect(invoke).toHaveBeenCalledWith("set_folder_paused", { folderId: "g", paused: false });
+  });
+
+  it("the first folder is offered once, by the guide", () => {
+    const ui = inRole("personal", { role: "personal" }, <OverviewView overview={ov({ devices: [peer] })} profile={null} conflicts={[]} actions={actions()} />);
+    expect(ui.getAllByRole("button", { name: /Adicionar pasta/ })).toHaveLength(1);
   });
 
   it("a team computer waiting for approval is not invited to redo anything", () => {
@@ -98,13 +123,13 @@ describe("headline and action agree", () => {
 describe("conflict choices", () => {
   it("say what happens to each version before the click", async () => {
     const { Conflicts } = await import("./Conflicts");
-    const all: FolderConflicts[] = [{ folderId: "f", label: "Contratos", truncated: false, conflicts: [{ conflictPath: "Contrato Silva.sync-conflict-x.docx", originalPath: "Contrato Silva.docx", deviceShortId: "WINCASA", when: "2026-11-30T10:00:00Z", conflictSize: 2048, originalSize: 1024 }] }];
+    const all: FolderConflicts[] = [{ folderId: "f", label: "Contratos", truncated: false, conflicts: [{ conflictPath: "Contrato Silva.sync-conflict-x.docx", originalPath: "Contrato Silva.docx", deviceShortId: "WINCASA", when: "2026-11-30 10:00:00", conflictModified: 1795939200, originalModified: null, conflictSize: 2048, originalSize: 1024 }] }];
     const ui = render(<Conflicts all={all} overview={ov({ devices: [peer] })} onChange={() => {}} />);
     const keepBoth = await ui.findByRole("button", { name: "Manter as duas" });
     expect(keepBoth.getAttribute("aria-describedby")).toBeTruthy();
-    expect(ui.getByText(/A cópia de PC-de-Casa \(2 KB\) vai para o histórico de versões da pasta\./)).toBeTruthy();
+    expect(ui.getByText(/A outra versão \(2 KB\) vai para o histórico de versões da pasta\./)).toBeTruthy();
     expect(ui.getByText(/A versão atual \(1 KB\) vai para o histórico de versões da pasta\./)).toBeTruthy();
-    expect(ui.getByText(/fica ao lado de “Contrato Silva\.docx”, com “\(conflito …\)” no nome\. Nada vai para o histórico\./)).toBeTruthy();
+    expect(ui.getByText(/fica ao lado de “Contrato Silva\.docx”, com “\(outra versão …\)” no nome\. Nada vai para o histórico\./)).toBeTruthy();
   });
 });
 
@@ -112,7 +137,7 @@ describe("after keeping both versions", () => {
   it("offers to show the copy in the file manager, inside its folder", async () => {
     const { Conflicts } = await import("./Conflicts");
     const { ToastProvider } = await import("./Toasts");
-    const all: FolderConflicts[] = [{ folderId: "f", label: "Contratos", truncated: false, conflicts: [{ conflictPath: "Contrato Silva.sync-conflict-x.docx", originalPath: "Contrato Silva.docx", deviceShortId: "WINCASA", when: "2026-11-30T10:00:00Z", conflictSize: 2048, originalSize: 1024 }] }];
+    const all: FolderConflicts[] = [{ folderId: "f", label: "Contratos", truncated: false, conflicts: [{ conflictPath: "Contrato Silva.sync-conflict-x.docx", originalPath: "Contrato Silva.docx", deviceShortId: "WINCASA", when: "2026-11-30 10:00:00", conflictModified: 1795939200, originalModified: null, conflictSize: 2048, originalSize: 1024 }] }];
     const ui = render(
       <ToastProvider>
         <Conflicts all={all} overview={ov({ devices: [peer] })} onChange={() => {}} />
@@ -122,7 +147,7 @@ describe("after keeping both versions", () => {
     const show = await ui.findByRole("button", { name: /^Mostrar no (Finder|Explorer)$/ });
     expect(ui.getByText(/está ao lado de "Contrato Silva\.docx"/)).toBeTruthy();
     fireEvent.click(show);
-    expect(invoke).toHaveBeenCalledWith("reveal_file", { folderId: "f", path: "Contrato Silva (conflito 2026-11-30).docx" });
+    expect(invoke).toHaveBeenCalledWith("reveal_file", { folderId: "f", path: "Contrato Silva (outra versão 2026-11-30).docx" });
     await waitFor(() => expect(ui.queryByRole("button", { name: /^Mostrar no/ })).toBeNull());
   });
 });
@@ -160,7 +185,7 @@ describe("dar o nome de quem usa", () => {
 describe("já chegou?", () => {
   it("the reach line opens every computer's state, with the answer first", async () => {
     const off = { ...peer, connected: false, lastSeen: "2026-11-30T08:00:00Z" };
-    const f: FolderView = { ...folder, label: "Contratos", peers: [{ deviceId: off.id, name: off.name, connected: false, completion: 100, accepted: true }] };
+    const f: FolderView = { ...folder, label: "Contratos", peers: [{ deviceId: off.id, name: off.name, connected: false, completion: 100, accepted: true, paused: false, stalled: false }] };
     const ui = inRole("personal", { role: "personal" }, <OverviewView overview={ov({ devices: [off], folders: [f] })} profile={{ user: "ana", os: "macos", version: "0" }} conflicts={[]} actions={actions()} />);
     fireEvent.click(ui.getByRole("button", { name: /Ver “Contratos” em cada computador/ }));
     const dialog = await ui.findByRole("dialog", { name: "“Contratos” em cada computador" });

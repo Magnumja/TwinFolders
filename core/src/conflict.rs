@@ -236,8 +236,8 @@ pub fn plan(conflict: &ConflictFile, resolution: Resolution) -> Vec<FsAction> {
             vec![FsAction::RenameUnique {
                 from: conflict.conflict_path.clone(),
                 to: format!(
-                    "{dir}{stem} (conflito {} {:04}-{:02}-{:02} {:02}.{:02}.{:02}){ext}",
-                    conflict.device_short_id, t.year, t.month, t.day, t.hour, t.minute, t.second
+                    "{dir}{stem} (outra versão {:04}-{:02}-{:02} {:02}.{:02}.{:02}){ext}",
+                    t.year, t.month, t.day, t.hour, t.minute, t.second
                 ),
             }]
         }
@@ -425,7 +425,7 @@ mod tests {
             plan(&c, Resolution::KeepBoth),
             vec![FsAction::RenameUnique {
                 from: "report.sync-conflict-20261116-143005-ABCDEF2.docx".into(),
-                to: "report (conflito ABCDEF2 2026-11-16 14.30.05).docx".into()
+                to: "report (outra versão 2026-11-16 14.30.05).docx".into()
             }]
         );
     }
@@ -437,15 +437,15 @@ mod tests {
             plan(&c, Resolution::KeepBoth),
             vec![FsAction::RenameUnique {
                 from: c.conflict_path.clone(),
-                to: "a/b/Makefile (conflito ABCDEF2 2026-01-02 03.04.05)".into()
+                to: "a/b/Makefile (outra versão 2026-01-02 03.04.05)".into()
             }]
         );
         let c = p("archive.tar.sync-conflict-20260102-030405-ABCDEF2.gz");
         assert!(matches!(&plan(&c, Resolution::KeepBoth)[0],
-            FsAction::RenameUnique { to, .. } if to == "archive.tar (conflito ABCDEF2 2026-01-02 03.04.05).gz"));
+            FsAction::RenameUnique { to, .. } if to == "archive.tar (outra versão 2026-01-02 03.04.05).gz"));
         let c = p(".bashrc.sync-conflict-20260102-030405-ABCDEF2");
         assert!(matches!(&plan(&c, Resolution::KeepBoth)[0],
-            FsAction::RenameUnique { to, .. } if to == ".bashrc (conflito ABCDEF2 2026-01-02 03.04.05)"));
+            FsAction::RenameUnique { to, .. } if to == ".bashrc (outra versão 2026-01-02 03.04.05)"));
     }
 
     #[test]
