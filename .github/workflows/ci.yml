@@ -224,17 +224,12 @@ jobs:
           New-Item -ItemType Directory -Force (Split-Path $lock) | Out-Null
           Set-Content $lock 'planted'
 
-          # The unsigned/unknown path is for administrators: -SyncthingExe.
+          # The official program must pass the signature check by itself: on
+          # a real PC the app's button has no other way.
           $sig = Get-AuthenticodeSignature $env:ST_BIN
           "Syncthing signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
           Protect $run
-          if ($code -ne 0) {
-            Write-Host "::warning::protect-windows.ps1 refused the official syncthing.exe by itself (see its message); retrying with -SyncthingExe"
-            if (-not (Get-Task)) { throw "a refusal must keep the task" }
-            Wait-Syncthing $env:ST_BIN
-            Protect ($run + @('-SyncthingExe', $env:ST_BIN))
-            if ($code -ne 0) { throw "protect failed" }
-          }
+          if ($code -ne 0) { throw "protect failed" }
 
           $j = Get-Content -Raw $lock | ConvertFrom-Json
           if ($j.verifier -cne $verifier -or $j.hubId -cne $hub -or $j.hubName -cne 'mac-central') { throw "lock content" }

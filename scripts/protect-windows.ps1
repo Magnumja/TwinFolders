@@ -508,10 +508,10 @@ try {
       Info "Usando o syncthing.exe escolhido pelo administrador: $source"
     } else {
       # The employee can write to that place, so the file must prove that it
-      # is Syncthing's own release (signed by its publisher).
+      # is Syncthing's own release. CI checks this name on the official file.
       $sig = Get-AuthenticodeSignature -LiteralPath $staged
       $publisher = if ($sig.SignerCertificate) { $sig.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) } else { "" }
-      if ($sig.Status -ne "Valid" -or @("Stifelsen Syncthing", "Syncthing Foundation", "Kastelo AB") -notcontains $publisher) {
+      if ($sig.Status -ne "Valid" -or $publisher -cne "Syncthing AB") {
         throw "o syncthing.exe da conta do funcionário não tem a assinatura digital do Syncthing (situação: $($sig.Status); assinado por: '$publisher'). Baixe o oficial em https://syncthing.net/downloads/, extraia numa pasta sua e rode de novo com -SyncthingExe <caminho do syncthing.exe>."
       }
       Info "Syncthing conferido: assinado por $publisher."
